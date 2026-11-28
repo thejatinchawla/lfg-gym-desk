@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { getChatGPTUser } from "../../chatgpt-auth";
+import { getDeskActor } from "../../staff-auth";
 import { gymDay, plans, endOfTerm, paymentMethods } from "../../../lib/gym";
 
 export const dynamic = "force-dynamic";
@@ -12,16 +12,25 @@ const error = (message: string, status = 400) =>
   reply({ error: message }, status);
 
 export async function GET() {
-  if (!(await getChatGPTUser())) return error("Sign in to open the desk.", 401);
+  const actor = await getDeskActor();
+  if (!actor) return error("Gym Desk access required.", 403);
   const db = env.DB!;
   const [members, terms, entries, payments] = await db.batch([
     db.prepare(
-      "SELECT id,name,phone,paused FROM members ORDER BY name COLLATE NOCASE",
+      actor.role === "finance"
+        ? "SELECT id,name,'' AS phone,paused FROM members ORDER BY name COLLATE NOCASE"
+        : "SELECT id,name,phone,paused FROM members ORDER BY name COLLATE NOCASE",
     ),
     db.prepare("SELECT * FROM terms ORDER BY start DESC, id"),
-    db.prepare("SELECT * FROM entries ORDER BY at DESC, rowid DESC"),
     db.prepare(
-      "SELECT id, termId, amountPaise, method, paidOn FROM payments ORDER BY paidOn DESC, recordedAt DESC",
+      actor.role === "finance"
+        ? "SELECT * FROM entries WHERE 0"
+        : "SELECT * FROM entries ORDER BY at DESC, rowid DESC",
+    ),
+    db.prepare(
+      actor.role === "front_desk"
+        ? "SELECT id, termId, amountPaise, method, paidOn FROM payments WHERE 0"
+        : "SELECT id, termId, amountPaise, method, paidOn FROM payments ORDER BY paidOn DESC, recordedAt DESC",
     ),
   ]);
   return reply({
@@ -34,8 +43,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const user = await getChatGPTUser();
-  if (!user) return error("Sign in to use the desk.", 401);
+  const actor = await getDeskActor();
+  if (!actor) return error("Gym Desk access required.", 403);
   const origin = request.headers.get("origin");
   if (
     (origin && origin !== new URL(request.url).origin) ||
@@ -47,6 +56,12 @@ export async function POST(request: Request) {
     return error("Expected a form submission.");
   const db = env.DB!;
   const b = raw as Record<string, unknown>;
+  if (
+    (actor.role === "front_desk" && b.action === "payment") ||
+    (actor.role === "finance" && b.action !== "payment")
+  ) {
+    return error("Your role cannot perform this action.", 403);
+  }
   const id = Number(b.member);
   if (
     b.action !== "create" &&
@@ -140,7 +155,7 @@ export async function POST(request: Request) {
         paise,
         method,
         paidOn,
-        user.userId,
+        actor.user.userId,
         now.toISOString(),
         b.termId,
         id,

@@ -83,3 +83,32 @@ lists `GetTransactionsLog`, `BlockUnblockUser`, and `GetCommandStatus` as
 candidate operations. Before relying on them, check the installed software and
 test that the firmware enforces expiry while offline. A cloud reconciliation
 loop alone cannot enforce a new revocation on a disconnected terminal.
+
+## Staff access and recovery
+
+Set `GYM_OWNER_EMAIL` to the owner's ChatGPT sign-in email in the Sites runtime
+configuration. Keep the Site on an email allowlist. The owner's role comes
+from that setting and cannot be assigned through the app. Each staff member
+needs both a Sites viewer invitation and an enabled role under **Staff & backup**.
+
+- **Front desk** manages member profiles and subscriptions, records attendance,
+  and can use the door simulator.
+- **Finance** sees member names and plans, and records and views membership
+  payments. Member phone numbers and attendance are hidden from this role.
+- **Owner** has both sets of permissions and manages staff access and backups.
+
+For loopback development, add `GYM_OWNER_EMAIL=seedy@sites.test` to the ignored
+`.dev.vars` file. The hosted owner email belongs in Sites runtime settings.
+
+Use **Staff & backup → Download backup** to export a dated JSON snapshot.
+The export contains private records. Keep it in restricted storage. Restore
+drills create a new local SQLite database and verify integrity and foreign
+keys. Use a new destination path for each drill.
+
+~~~sh
+node scripts/restore-backup.mjs lfg-gym-desk-YYYY-MM-DD.json recovered.sqlite
+~~~
+
+Runtime secrets and Sites viewer invitations live outside the database.
+Production recovery into hosted D1 is a separate operator task. The restore
+script only creates a standalone local SQLite database.

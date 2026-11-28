@@ -1,4 +1,6 @@
 "use client";
+import StaffPanel from "./staff-panel";
+import { staffLabels, type Role } from "../lib/staff";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -38,6 +40,7 @@ const tabs = [
   { name: "Finance", icon: CreditCard },
   { name: "Attendance", icon: ClipboardList },
   { name: "Door simulator", icon: FingerprintPattern },
+  { name: "Staff & backup", icon: Users },
 ] as const;
 type Tab = (typeof tabs)[number]["name"];
 type Panel = {
@@ -139,9 +142,11 @@ async function api<T = Desk>(body?: Record<string, unknown>): Promise<T> {
   return result;
 }
 
-export default function DeskApp() {
+export default function DeskApp({ role }: { role: Role }) {
+  const canManageMembers = role !== "finance";
+  const canRecordPayments = role !== "front_desk";
   const [desk, setDesk] = useState<Desk | null>(null),
-    [tab, setTab] = useState<Tab>("Overview");
+    [tab, setTab] = useState<Tab>(role === "finance" ? "Finance" : "Overview");
   const [panel, setPanel] = useState<Panel | null>(null),
     [search, setSearch] = useState(""),
     [filter, setFilter] = useState("");
@@ -418,20 +423,28 @@ export default function DeskApp() {
           <MapPin size={16} /> Boisar
         </div>
         <nav aria-label="Main navigation">
-          {tabs.map((t) => (
-            <button
-              aria-current={tab === t.name ? "page" : undefined}
-              className={tab === t.name ? "selected" : ""}
-              key={t.name}
-              onClick={() => go(t.name)}
-            >
-              <t.icon size={18} />
-              {t.name}
-            </button>
-          ))}
+          {tabs
+            .filter((t) => {
+              if (role === "finance") return t.name === "Finance";
+              if (role === "front_desk")
+                return t.name !== "Finance" && t.name !== "Staff & backup";
+              return true;
+            })
+            .map((t) => (
+              <button
+                aria-current={tab === t.name ? "page" : undefined}
+                className={tab === t.name ? "selected" : ""}
+                key={t.name}
+                onClick={() => go(t.name)}
+              >
+                <t.icon size={18} />
+                {t.name}
+              </button>
+            ))}
         </nav>
         <div className="aside-foot">
-          <span className="dot" /> Front desk <small>Lucky’s Fitness Gym</small>
+          <span className="dot" /> Front desk{" "}
+          <small>Lucky’s Fitness Gym · {staffLabels[role]}</small>
         </div>
       </aside>
       <main>
@@ -605,6 +618,7 @@ export default function DeskApp() {
                   </section>
                 </>
               )}
+              {tab === "Staff & backup" && role === "owner" && <StaffPanel />}
               {tab === "Members" && memberList(false)}
               {tab === "Subscriptions" && memberList(true)}
               {tab === "Finance" && (
@@ -899,35 +913,41 @@ export default function DeskApp() {
                 Reader ID <b>{profile.id}</b>
                 {profile.phone && " · " + profile.phone}
               </p>
-              <div className="actions">
-                <button
-                  className="primary"
-                  onClick={() => open({ kind: "term", member: profile })}
-                >
-                  Add subscription
-                </button>
-                <button onClick={() => open({ kind: "edit", member: profile })}>
-                  Edit details
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    save(
-                      {
-                        action: "pause",
-                        member: profile.id,
-                        paused: !profile.paused,
-                      },
-                      () =>
-                        setMessage(
-                          profile.paused ? "Member resumed." : "Member paused.",
-                        ),
-                    )
-                  }
-                >
-                  {profile.paused ? "Resume" : "Pause"} access
-                </button>
-              </div>
+              {canManageMembers && (
+                <div className="actions">
+                  <button
+                    className="primary"
+                    onClick={() => open({ kind: "term", member: profile })}
+                  >
+                    Add subscription
+                  </button>
+                  <button
+                    onClick={() => open({ kind: "edit", member: profile })}
+                  >
+                    Edit details
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      save(
+                        {
+                          action: "pause",
+                          member: profile.id,
+                          paused: !profile.paused,
+                        },
+                        () =>
+                          setMessage(
+                            profile.paused
+                              ? "Member resumed."
+                              : "Member paused.",
+                          ),
+                      )
+                    }
+                  >
+                    {profile.paused ? "Resume" : "Pause"} access
+                  </button>
+                </div>
+              )}
               <h3>Subscription history</h3>
               {terms
                 .filter((t) => t.member === profile.id)
@@ -937,23 +957,32 @@ export default function DeskApp() {
                     <small>
                       {dateLabel(t.start)} – {dateLabel(shiftDay(t.end, -1))}
                     </small>
-                    <small>
-                      {payments.some((p) => p.termId === t.id)
-                        ? rupees(
-                            payments
-                              .filter((p) => p.termId === t.id)
-                              .reduce((sum, p) => sum + p.amountPaise, 0) / 100,
-                          ) + " recorded"
-                        : "No payment recorded"}
-                    </small>
-                    <button
-                      className="plain"
-                      onClick={() =>
-                        open({ kind: "payment", member: profile, termId: t.id })
-                      }
-                    >
-                      Record payment
-                    </button>
+                    {canRecordPayments && (
+                      <>
+                        <small>
+                          {payments.some((p) => p.termId === t.id)
+                            ? rupees(
+                                payments
+                                  .filter((p) => p.termId === t.id)
+                                  .reduce((sum, p) => sum + p.amountPaise, 0) /
+                                  100,
+                              ) + " recorded"
+                            : "No payment recorded"}
+                        </small>
+                        <button
+                          className="plain"
+                          onClick={() =>
+                            open({
+                              kind: "payment",
+                              member: profile,
+                              termId: t.id,
+                            })
+                          }
+                        >
+                          Record payment
+                        </button>
+                      </>
+                    )}
                   </div>
                 ))}
               {!terms.some((t) => t.member === profile.id) && (

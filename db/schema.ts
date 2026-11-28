@@ -66,3 +66,10 @@ export const payments = sqliteTable(
   },
   (t) => [index("payment_term").on(t.termId)],
 );
+
+export const staff = sqliteTable("staff", {
+  email: text().primaryKey(),
+  name: text().notNull(),
+  role: text().notNull(),
+  enabled: integer().notNull().default(1),
+});
