@@ -24,6 +24,7 @@ import {
   memberCode,
   membership,
   plans,
+  paymentMethods,
   shiftDay,
   type Desk,
   type Entry,
@@ -34,12 +35,14 @@ const tabs = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Members", icon: Users },
   { name: "Subscriptions", icon: CreditCard },
+  { name: "Finance", icon: CreditCard },
   { name: "Attendance", icon: ClipboardList },
   { name: "Door simulator", icon: FingerprintPattern },
 ] as const;
 type Tab = (typeof tabs)[number]["name"];
 type Panel = {
-  kind: "create" | "edit" | "term" | "profile" | "manual";
+  kind: "create" | "edit" | "term" | "profile" | "manual" | "payment";
+  termId?: string;
   member?: Member;
 };
 const timeLabel = (at: string) =>
@@ -232,6 +235,7 @@ export default function DeskApp() {
     terms = desk?.terms || [],
     events = desk?.entries || [];
   const status = (m: Member) => membership(m, terms, today);
+  const payments = desk?.payments ?? [];
   const visits = events.filter(
     (e) =>
       (e.source === "manual" && e.decision === "Granted") ||
@@ -603,6 +607,71 @@ export default function DeskApp() {
               )}
               {tab === "Members" && memberList(false)}
               {tab === "Subscriptions" && memberList(true)}
+              {tab === "Finance" && (
+                <section className="card">
+                  <div className="row pad">
+                    <h2>Membership payments</h2>
+                    <strong>
+                      {rupees(
+                        payments.reduce((sum, p) => sum + p.amountPaise, 0) /
+                          100,
+                      )}{" "}
+                      recorded
+                    </strong>
+                  </div>
+                  {payments.length ? (
+                    <div className="scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Member</th>
+                            <th>Amount</th>
+                            <th>Method</th>
+                            <th>Paid on</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {payments.map((payment) => {
+                            const term = terms.find(
+                              (t) => t.id === payment.termId,
+                            );
+                            const member = members.find(
+                              (m) => m.id === term?.member,
+                            );
+                            return (
+                              <tr key={payment.id}>
+                                <td>
+                                  {member ? (
+                                    <button
+                                      className="plain"
+                                      onClick={() =>
+                                        open({ kind: "profile", member })
+                                      }
+                                    >
+                                      {member.name}
+                                    </button>
+                                  ) : (
+                                    "—"
+                                  )}
+                                  {term && <small>{planName(term.plan)}</small>}
+                                </td>
+                                <td>{rupees(payment.amountPaise / 100)}</td>
+                                <td>{payment.method}</td>
+                                <td>{dateLabel(payment.paidOn)}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <Empty title="No payments recorded">
+                      Open a member profile and select Record payment on a
+                      subscription.
+                    </Empty>
+                  )}
+                </section>
+              )}
               {tab === "Attendance" && (
                 <section className="card">
                   <div className="tools">
@@ -743,7 +812,9 @@ export default function DeskApp() {
                   ? "Add subscription"
                   : panel.kind === "manual"
                     ? "Staff check-in"
-                    : profile?.name || "Member"
+                    : panel.kind === "payment"
+                      ? "Record payment"
+                      : profile?.name || "Member"
           }
           close={() => {
             if (!busy) {
@@ -866,6 +937,23 @@ export default function DeskApp() {
                     <small>
                       {dateLabel(t.start)} – {dateLabel(shiftDay(t.end, -1))}
                     </small>
+                    <small>
+                      {payments.some((p) => p.termId === t.id)
+                        ? rupees(
+                            payments
+                              .filter((p) => p.termId === t.id)
+                              .reduce((sum, p) => sum + p.amountPaise, 0) / 100,
+                          ) + " recorded"
+                        : "No payment recorded"}
+                    </small>
+                    <button
+                      className="plain"
+                      onClick={() =>
+                        open({ kind: "payment", member: profile, termId: t.id })
+                      }
+                    >
+                      Record payment
+                    </button>
                   </div>
                 ))}
               {!terms.some((t) => t.member === profile.id) && (
@@ -932,6 +1020,66 @@ export default function DeskApp() {
               )}
               <button className="primary" disabled={busy}>
                 Save subscription
+              </button>
+            </form>
+          )}
+          {panel.kind === "payment" && profile && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const form = new FormData(e.currentTarget);
+                void save(
+                  {
+                    action: "payment",
+                    member: profile.id,
+                    termId: panel.termId,
+                    amount: form.get("amount"),
+                    paidOn: form.get("paidOn"),
+                    method: form.get("method"),
+                  },
+                  () => {
+                    setMessage("Payment recorded.");
+                    setPanel({ kind: "profile", member: profile });
+                  },
+                );
+              }}
+            >
+              <p>
+                {profile.name} ·{" "}
+                {planName(terms.find((t) => t.id === panel.termId)?.plan ?? "")}
+              </p>
+              <label>
+                Amount received (₹)
+                <input
+                  name="amount"
+                  inputMode="decimal"
+                  required
+                  pattern="[0-9]{1,7}(\.[0-9]{1,2})?"
+                />
+              </label>
+              <label>
+                Paid on
+                <input
+                  name="paidOn"
+                  type="date"
+                  required
+                  min="2000-01-01"
+                  max={today}
+                />
+              </label>
+              <label>
+                Payment method
+                <select name="method" required defaultValue="">
+                  <option disabled value="">
+                    Select method
+                  </option>
+                  {paymentMethods.map((method) => (
+                    <option key={method}>{method}</option>
+                  ))}
+                </select>
+              </label>
+              <button className="primary" disabled={busy}>
+                Save payment
               </button>
             </form>
           )}

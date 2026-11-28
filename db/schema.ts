@@ -50,3 +50,19 @@ export const k30Receipts = sqliteTable("k30_receipts", {
   outcome: text().notNull(),
   at: text().notNull(),
 });
+
+export const payments = sqliteTable(
+  "payments",
+  {
+    id: text().primaryKey(),
+    termId: text()
+      .notNull()
+      .references(() => terms.id),
+    amountPaise: integer().notNull(),
+    method: text().notNull(),
+    paidOn: text().notNull(),
+    recordedBy: text().notNull(),
+    recordedAt: text().notNull(),
+  },
+  (t) => [index("payment_term").on(t.termId)],
+);

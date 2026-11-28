@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../../chatgpt-auth";
-import { gymDay, plans, endOfTerm } from "../../../lib/gym";
+import { gymDay, plans, endOfTerm, paymentMethods } from "../../../lib/gym";
 
 export const dynamic = "force-dynamic";
 const reply = (body: unknown, status = 200) =>
@@ -14,23 +14,28 @@ const error = (message: string, status = 400) =>
 export async function GET() {
   if (!(await getChatGPTUser())) return error("Sign in to open the desk.", 401);
   const db = env.DB!;
-  const [members, terms, entries] = await db.batch([
+  const [members, terms, entries, payments] = await db.batch([
     db.prepare(
       "SELECT id,name,phone,paused FROM members ORDER BY name COLLATE NOCASE",
     ),
     db.prepare("SELECT * FROM terms ORDER BY start DESC, id"),
     db.prepare("SELECT * FROM entries ORDER BY at DESC, rowid DESC"),
+    db.prepare(
+      "SELECT id, termId, amountPaise, method, paidOn FROM payments ORDER BY paidOn DESC, recordedAt DESC",
+    ),
   ]);
   return reply({
     members: members.results,
     terms: terms.results,
     entries: entries.results,
+    payments: payments.results,
     today: gymDay(),
   });
 }
 
 export async function POST(request: Request) {
-  if (!(await getChatGPTUser())) return error("Sign in to use the desk.", 401);
+  const user = await getChatGPTUser();
+  if (!user) return error("Sign in to use the desk.", 401);
   const origin = request.headers.get("origin");
   if (
     (origin && origin !== new URL(request.url).origin) ||
@@ -90,13 +95,70 @@ export async function POST(request: Request) {
   }
   if (
     typeof b.action !== "string" ||
-    !["term", "scan", "manual"].includes(b.action) ||
+    !["term", "scan", "manual", "payment"].includes(b.action) ||
     typeof b.key !== "string" ||
     !/^[a-f0-9-]{36}$/i.test(b.key)
   )
     return error("Invalid request.");
   const now = new Date(),
     today = gymDay(now);
+  if (b.action === "payment") {
+    const amount =
+      typeof b.amount === "string"
+        ? /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(b.amount.trim())
+        : null;
+    const paise = amount
+      ? Number(amount[1]) * 100 + Number((amount[2] ?? "").padEnd(2, "0"))
+      : 0;
+    const method = paymentMethods.find((method) => method === b.method);
+    const paidOn = typeof b.paidOn === "string" ? b.paidOn : "";
+    const date = new Date(paidOn + "T00:00:00Z");
+    if (
+      !paise ||
+      !method ||
+      !/^20\d\d-\d\d-\d\d$/.test(paidOn) ||
+      !Number.isFinite(+date) ||
+      date.toISOString().slice(0, 10) !== paidOn ||
+      paidOn > today ||
+      typeof b.termId !== "string" ||
+      !/^[a-f0-9-]{36}$/i.test(b.termId)
+    ) {
+      return error(
+        "Enter an amount, a payment method and a valid payment date through today.",
+      );
+    }
+    await db
+      .prepare(
+        `
+      INSERT INTO payments (id, termId, amountPaise, method, paidOn, recordedBy, recordedAt)
+      SELECT ?, id, ?, ?, ?, ?, ? FROM terms WHERE id=? AND member=?
+      ON CONFLICT(id) DO NOTHING
+    `,
+      )
+      .bind(
+        b.key,
+        paise,
+        method,
+        paidOn,
+        user.userId,
+        now.toISOString(),
+        b.termId,
+        id,
+      )
+      .run();
+    const payment = await db
+      .prepare(
+        `
+      SELECT p.id FROM payments p JOIN terms t ON t.id=p.termId
+      WHERE p.id=? AND t.id=? AND t.member=? AND p.amountPaise=? AND p.method=? AND p.paidOn=?
+    `,
+      )
+      .bind(b.key, b.termId, id, paise, method, paidOn)
+      .first();
+    return payment
+      ? reply(payment)
+      : error("Subscription not found or conflicting payment record.", 409);
+  }
   if (b.action === "term") {
     const plan = plans.find((p) => p.id === b.plan);
     if (

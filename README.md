@@ -9,7 +9,7 @@ An internal front desk for Lucky’s Fitness Gym in Boisar. The private Site req
 3. Use **Door simulator** to scan the numeric ID. An active, unpaused subscription produces a simulated unlock and a simulated check-in. Other attempts stay in scan history with a reason.
 4. Use **Attendance → Check in** for an actual visit observed by staff. Overview totals use these successful check-ins. Choose **Simulated check-ins** in Attendance to review successful test scans.
 
-The listed plans use the gym website’s prices. Assigning a plan records access dates. The app does not collect a payment. Fingerprint enrollment and physical door actuation require a later device integration. The app stores no biometric templates.
+The listed plans use the gym website’s prices. Assigning a plan records access dates. Record fees already received from the member’s subscription history. The Finance tab shows recorded receipts. Payment records and access dates are independent. Fingerprint enrollment and physical door actuation require a later device integration. The app stores no biometric templates.
 
 ## Local development
 

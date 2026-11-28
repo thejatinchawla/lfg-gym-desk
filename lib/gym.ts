@@ -42,10 +42,26 @@ export type Entry = {
   at: string;
   day: string;
 };
+export const paymentMethods = [
+  "Cash",
+  "UPI",
+  "Bank transfer",
+  "Card",
+  "Other",
+  "Unknown",
+] as const;
+export type Payment = {
+  id: string;
+  termId: string;
+  amountPaise: number;
+  method: string;
+  paidOn: string;
+};
 export type Desk = {
   members: Member[];
   terms: Term[];
   entries: Entry[];
+  payments: Payment[];
   today: string;
 };
 export const gymDay = (now = new Date()) =>
