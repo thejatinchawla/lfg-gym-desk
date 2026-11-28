@@ -233,7 +233,9 @@ export default function DeskApp() {
     events = desk?.entries || [];
   const status = (m: Member) => membership(m, terms, today);
   const visits = events.filter(
-    (e) => e.source === "manual" && e.decision === "Granted",
+    (e) =>
+      (e.source === "manual" && e.decision === "Granted") ||
+      (e.source === "k30" && e.decision === "Recorded"),
   );
   const todays = visits.filter((e) => e.day === today);
   const active = members.filter((m) => status(m) === "Active").length;
@@ -612,6 +614,7 @@ export default function DeskApp() {
                     >
                       <option value="manual">Staff check-ins</option>
                       <option value="simulated">Simulated check-ins</option>
+                      <option value="k30">K30 Pro punches</option>
                     </select>
                     <input
                       type="date"
@@ -624,7 +627,7 @@ export default function DeskApp() {
                   {eventList(
                     events.filter(
                       (e) =>
-                        e.decision === "Granted" &&
+                        (e.source === "k30" || e.decision === "Granted") &&
                         e.source === attendanceSource &&
                         (!filter || e.day === filter),
                     ),

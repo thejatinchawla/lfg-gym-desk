@@ -15,6 +15,13 @@
       "when": 1795869263723,
       "tag": "0001_ordinary_human_cannonball",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795871754677,
+      "tag": "0002_reflective_mikhail_rasputin",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,171 @@
+import { env } from "cloudflare:workers";
+import { z } from "zod";
+import { gymDay } from "../../../lib/gym";
+import { digest, permissions } from "../../../lib/k30";
+
+export const dynamic = "force-dynamic";
+
+const id = z.number().int().min(1).max(2147483647);
+const requestSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("permissions"),
+      readerIds: z.array(id).min(1).max(90),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("acknowledge"),
+      readerId: id,
+      revision: z.string().regex(/^[a-f0-9]{64}$/),
+      receiptId: z.string().uuid(),
+      outcome: z.enum(["applied", "failed"]),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("attendance"),
+      punches: z
+        .array(
+          z
+            .object({
+              eventId: z.string().min(1).max(128),
+              readerId: id,
+              at: z.string().datetime({ offset: true }),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(50),
+    })
+    .strict(),
+]);
+
+function reply(body: unknown, status = 200) {
+  return Response.json(body, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+export async function POST(request: Request) {
+  const expected = env.K30_BRIDGE_TOKEN;
+  const serial = env.K30_DEVICE_SERIAL;
+  if (!expected || expected.length < 32 || !serial || !env.DB) {
+    return reply({ error: "K30 Pro bridge is disabled." }, 503);
+  }
+  const authorization = request.headers.get("authorization");
+  if (
+    !authorization?.startsWith("Bearer ") ||
+    authorization.length > 512 ||
+    !(await validToken(authorization.slice(7), expected)) ||
+    request.headers.get("x-k30-serial") !== serial
+  ) {
+    return reply({ error: "Bridge authentication failed." }, 401);
+  }
+
+  const { data, success } = requestSchema.safeParse(
+    await request.json().catch(() => null),
+  );
+  if (!success) return reply({ error: "Invalid bridge payload." }, 400);
+
+  const db = env.DB;
+  const now = new Date();
+  if (data.action === "permissions") {
+    return reply({
+      checkedAt: now.toISOString(),
+      permissions: await permissions(db, [...new Set(data.readerIds)], now),
+    });
+  }
+
+  if (data.action === "acknowledge") {
+    const key = await digest(JSON.stringify([serial, data.receiptId]));
+    const read = () =>
+      db
+        .prepare(
+          "SELECT readerId, revision, outcome FROM k30_receipts WHERE id=?",
+        )
+        .bind(key)
+        .first<{ readerId: number; revision: string; outcome: string }>();
+    const existing = await read();
+    if (!existing) {
+      const [current] = await permissions(db, [data.readerId], now);
+      if (data.revision !== current.revision)
+        return reply({ error: "Permission changed. Fetch it again." }, 409);
+      await db
+        .prepare(
+          `
+        INSERT INTO k30_receipts (id, serial, readerId, revision, outcome, at)
+        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING
+      `,
+        )
+        .bind(
+          key,
+          serial,
+          data.readerId,
+          data.revision,
+          data.outcome,
+          now.toISOString(),
+        )
+        .run();
+    }
+    const stored = existing ?? (await read());
+    if (
+      stored?.readerId !== data.readerId ||
+      stored.revision !== data.revision ||
+      stored.outcome !== data.outcome
+    ) {
+      return reply({ error: "Conflicting receipt ID." }, 409);
+    }
+    return reply({ recorded: true });
+  }
+
+  const punches = data.punches.map((punch) => ({
+    ...punch,
+    when: new Date(punch.at),
+  }));
+  if (
+    punches.some(
+      (punch) => !Number.isFinite(+punch.when) || +punch.when > +now + 300_000,
+    )
+  ) {
+    return reply({ error: "Invalid or future punch timestamp." }, 400);
+  }
+  const statements = await Promise.all(
+    punches.map(async (punch) => {
+      const key =
+        "k30:" + (await digest(JSON.stringify([serial, punch.eventId])));
+      return db
+        .prepare(
+          `
+      INSERT INTO entries (id, readerId, name, source, decision, at, day)
+      SELECT ?, ?, coalesce(m.name, 'Unknown ID'), 'k30',
+        CASE WHEN m.id IS NULL THEN 'Unknown ID' ELSE 'Recorded' END, ?, ?
+      FROM (SELECT 1) LEFT JOIN members m ON m.id=?
+      ON CONFLICT(id) DO NOTHING
+    `,
+        )
+        .bind(
+          key,
+          punch.readerId,
+          punch.when.toISOString(),
+          gymDay(punch.when),
+          punch.readerId,
+        );
+    }),
+  );
+  const results = await db.batch(statements);
+  const inserted = results.reduce(
+    (count, result) => count + result.meta.changes,
+    0,
+  );
+  return reply({ inserted, duplicates: statements.length - inserted });
+}
+
+async function validToken(given: string, secret: string) {
+  const [a, b] = await Promise.all([digest(given), digest(secret)]);
+  let difference = 0;
+  for (let i = 0; i < a.length; i++)
+    difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return difference === 0;
+}

@@ -41,3 +41,12 @@ export const entries = sqliteTable(
   },
   (t) => [index("entry_day").on(t.day, t.source)],
 );
+
+export const k30Receipts = sqliteTable("k30_receipts", {
+  id: text().primaryKey(),
+  serial: text().notNull(),
+  readerId: integer().notNull(),
+  revision: text().notNull(),
+  outcome: text().notNull(),
+  at: text().notNull(),
+});

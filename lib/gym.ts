@@ -37,7 +37,7 @@ export type Entry = {
   id: string;
   readerId: number;
   name: string;
-  source: "manual" | "simulated";
+  source: "manual" | "simulated" | "k30";
   decision: string;
   at: string;
   day: string;
