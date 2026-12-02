@@ -112,3 +112,35 @@ node scripts/restore-backup.mjs lfg-gym-desk-YYYY-MM-DD.json recovered.sqlite
 Runtime secrets and Sites viewer invitations live outside the database.
 Production recovery into hosted D1 is a separate operator task. The restore
 script only creates a standalone local SQLite database.
+
+### Read attendance from the K30 Pro
+
+The local adapter uses the terminal's TCP port. Install its pinned dependency
+in a Python virtual environment with `pip install -r integrations/k30/requirements.txt`.
+Set `K30_DEVICE_SERIAL` to the serial read from the terminal. For uploads, set
+`K30_BRIDGE_TOKEN` to the same value as the Gym Desk server's bridge token.
+For a private hosted Site, set `K30_SITES_TOKEN` to its service credential.
+
+```sh
+python integrations/k30/sync_attendance.py --host DEVICE_IP
+python integrations/k30/sync_attendance.py --host DEVICE_IP --send
+```
+
+The default target is the local Gym Desk. Set `--url` to the HTTPS bridge endpoint
+for a hosted instance. The device's clock must be set to India time. Punches
+are imported as attendance records regardless of the terminal's in/out label.
+The adapter reads the full log and replays safely; identical records for the same
+user and second with the same status collapse because this device interface has
+no unique transaction ID. It never deletes device records. A computer on the
+same network needs to run it again to pick up later punches.
+
+This adapter does not change door permissions. The machine's blocking, renewal,
+and offline expiry behavior still need verification before door control is enabled.
+
+For automatic sync, run the same `--send` command from a scheduler on a
+computer on the terminal's network. On macOS, a user LaunchAgent can run
+it at login and every 15 seconds. Keep the bridge credentials in a private
+file and load them when the job runs. Gym Desk must be reachable from
+that computer. The terminal retains the punches while the app is offline,
+so the next successful run can import them. The open Attendance view
+refreshes about once per minute while it is visible.
