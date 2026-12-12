@@ -173,6 +173,14 @@ python integrations/k30/sync_fingerprints.py --host DEVICE_IP
 python integrations/k30/sync_fingerprints.py --host DEVICE_IP --apply --watch --interval 15
 ```
 
+On the Windows test computer, `scripts/run-k30-fingerprint-bridge.ps1`
+loads the ignored `.dev.vars` file and runs the watcher with the K30 Python
+environment in the sibling `work/k30-venv` directory. The **LFG K30 Fingerprint
+Bridge** scheduled task runs that script at sign-in under the same Windows
+account, which is required to read the DPAPI fingerprint backup. Keep the local
+Gym Desk server running; the watcher retries if the server or device is briefly
+unavailable. Update the task's device IP if the K30 address changes.
+
 The first command previews changes. The watcher checks Gym Desk permissions
 every 15 seconds. A paused, expired, or unsubscribed member has their K30
 fingerprint removed; an active member has their saved template restored. It
