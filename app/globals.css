@@ -410,6 +410,7 @@ nav button {
   align-items: center;
   gap: 12px;
 }
+.actions { flex-wrap: wrap; }
 .grow {
   flex: 1;
 }
@@ -470,6 +471,7 @@ label {
 }
 form {
   gap: 17px;
+  grid-template-columns: minmax(0, 1fr);
 }
 label {
   font-size: 14px;
@@ -526,6 +528,7 @@ dialog p {
 dialog {
   width: min(490px, 94vw);
   max-height: 88dvh;
+  overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 25px;
@@ -537,7 +540,27 @@ dialog::backdrop {
 }
 dialog header {
   margin-bottom: 18px;
+  position: sticky;
+  top: -25px;
+  z-index: 2;
+  background: white;
+  padding: 8px 0;
 }
+dialog form > .primary:last-child {
+  position: sticky;
+  bottom: -25px;
+  z-index: 1;
+  box-shadow: 0 -12px 0 12px white;
+}
+.sync-state {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f9faf8;
+  font-size: 13px;
+}
+.sync-state small { margin-top: 4px; }
 .icon {
   padding: 6px;
   display: grid;
@@ -551,6 +574,107 @@ dialog header {
 }
 .history {
   margin-top: 10px;
+}
+.danger {
+  background: #a72626;
+  border-color: #a72626;
+  color: white;
+}
+.danger-outline {
+  color: #a72626;
+  border-color: #d6a7a7;
+}
+.setup-steps {
+  display: flex;
+  gap: 10px;
+  padding: 0;
+  margin: 0 0 20px;
+  list-style: none;
+}
+.setup-steps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.2;
+}
+.setup-steps li span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 23px;
+  height: 23px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: white;
+  font-weight: 700;
+}
+.setup-steps .current,
+.setup-steps .complete {
+  color: #20603e;
+  font-weight: 700;
+}
+.setup-steps .current span,
+.setup-steps .complete span {
+  border-color: #20603e;
+  background: #e1f4e7;
+}
+.enrollment-flow {
+  display: grid;
+  gap: 12px;
+}
+.enrollment-wait {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 9px;
+  background: #e6f0f8;
+}
+.waiting-pulse {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #287497;
+  animation: enrollment-pulse 1.5s ease-in-out infinite;
+}
+.enrollment-wait small {
+  line-height: 1.4;
+}
+.enrollment-success {
+  text-align: center;
+  padding: 20px;
+  border-radius: 9px;
+  background: #e1f4e7;
+}
+.success-tick {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto;
+  border-radius: 50%;
+  color: white;
+  background: #24834c;
+  animation: enrollment-pop 500ms cubic-bezier(.2, 1.5, .5, 1) both;
+}
+.enrollment-success h3 {
+  margin-top: 10px;
+  font-size: 20px;
+}
+@keyframes enrollment-pop {
+  from { transform: scale(.35); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes enrollment-pulse {
+  50% { opacity: .4; transform: scale(.8); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .success-tick,
+  .waiting-pulse { animation: none; }
 }
 @media (max-width: 920px) {
   .shell {
@@ -604,13 +728,13 @@ dialog header {
     display: none;
   }
   nav {
-    display: flex;
-    overflow: auto;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     margin-top: 8px;
     gap: 2px;
   }
   nav button {
-    flex: none;
+    min-width: 0;
     padding: 10px 8px;
     border-radius: 4px 4px 0 0;
     font-size: 12px;
@@ -686,6 +810,23 @@ dialog header {
   }
   .event .mono {
     font-size: 11px;
+  }
+}
+@media (max-width: 430px) {
+  nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setup-steps {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .setup-steps li {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    min-width: 0;
+    gap: 4px;
+    text-align: center;
+    overflow-wrap: anywhere;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

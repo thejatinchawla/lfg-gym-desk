@@ -20,10 +20,10 @@ export default function StaffPanel() {
   async function refresh() {
     const res = await fetch("/api/admin", { cache: "no-store" });
     if (!res.ok) throw new Error("Could not load staff accounts.");
-    setStaff(((await res.json()) as { staff: Staff[] }).staff);
+    return ((await res.json()) as { staff: Staff[] }).staff;
   }
   useEffect(() => {
-    void refresh().catch((e) => setError(e.message));
+    void refresh().then(setStaff).catch((e) => setError(e.message));
   }, []);
 
   return (
@@ -64,7 +64,7 @@ export default function StaffPanel() {
                   throw new Error(
                     ((await res.json()) as { error: string }).error,
                   );
-                await refresh();
+                setStaff(await refresh());
                 setForm(empty);
                 setEditing(false);
                 setMessage("Staff access saved.");

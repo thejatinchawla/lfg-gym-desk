@@ -36,6 +36,34 @@
       "when": 1795897313667,
       "tag": "0004_premium_mockingbird",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796295612238,
+      "tag": "0005_acoustic_texas_twister",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796296574449,
+      "tag": "0006_light_vector",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796297858972,
+      "tag": "0007_broken_rage",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796312478765,
+      "tag": "0008_groovy_white_tiger",
+      "breakpoints": true
     }
   ]
 }

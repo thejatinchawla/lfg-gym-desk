@@ -23,14 +23,21 @@ import {
 import {
   dateLabel,
   endOfTerm,
+  feeExempt,
   memberCode,
+  memberRoleLabels,
+  memberRoles,
   membership,
   plans,
   paymentMethods,
+  paidPaise,
+  planPricePaise,
   shiftDay,
+  termPaid,
   type Desk,
   type Entry,
   type Member,
+  type MemberRole,
 } from "../lib/gym";
 
 const tabs = [
@@ -44,9 +51,11 @@ const tabs = [
 ] as const;
 type Tab = (typeof tabs)[number]["name"];
 type Panel = {
-  kind: "create" | "edit" | "term" | "profile" | "manual" | "payment";
+  kind: "create" | "edit" | "term" | "enroll" | "profile" | "delete" | "manual" | "payment";
   termId?: string;
+  planId?: string;
   member?: Member;
+  onboarding?: boolean;
 };
 const timeLabel = (at: string) =>
   new Date(at).toLocaleTimeString("en-IN", {
@@ -54,7 +63,12 @@ const timeLabel = (at: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
-const rupees = (n: number) => "₹" + n.toLocaleString("en-IN");
+const rupees = (n: number) =>
+  "₹" +
+  n.toLocaleString("en-IN", {
+    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
 const planName = (id: string) => {
   const plan = plans.find((p) => p.id === id);
   return plan ? plan.name + " · " + plan.months + " mo" : id;
@@ -64,7 +78,7 @@ function Badge({ value }: { value: string }) {
     <span
       className={
         "badge " +
-        (["Active", "Granted"].includes(value)
+        (["Active", "Free access", "Granted"].includes(value)
           ? "green"
           : value === "Scheduled"
             ? "blue"
@@ -73,6 +87,21 @@ function Badge({ value }: { value: string }) {
     >
       {value}
     </span>
+  );
+}
+function SetupSteps({ current, free, done = false }: { current: 1 | 2 | 3 | 4; free: boolean; done?: boolean }) {
+  const labels = free
+    ? ["Member details", "No fee needed", "Fingerprint"]
+    : ["Member details", "Subscription", "Payment", "Fingerprint"];
+  return (
+    <ol className="setup-steps" aria-label="Member setup progress">
+      {labels.map((label, index) => (
+        <li key={label} className={index + 1 < current || (index === labels.length - 1 && done) ? "complete" : index + 1 === current ? "current" : ""}>
+          <span aria-hidden="true">{index + 1 < current || (index === labels.length - 1 && done) ? <Check size={14} /> : index + 1}</span>
+          {label}
+        </li>
+      ))}
+    </ol>
   );
 }
 function Empty({
@@ -157,7 +186,8 @@ export default function DeskApp({ role }: { role: Role }) {
     [last, setLast] = useState<Entry | null>(null);
   const [attendanceSource, setAttendanceSource] = useState("manual");
   const [termStart, setTermStart] = useState(""),
-    [plan, setPlan] = useState(plans[0].id);
+    [plan, setPlan] = useState(plans[0].id),
+    [newRole, setNewRole] = useState<MemberRole>("member");
   const pending = useRef(false),
     retryKey = useRef<{ payload: string; key: string } | null>(null);
   const load = useCallback(async () => {
@@ -184,6 +214,19 @@ export default function DeskApp({ role }: { role: Role }) {
       window.removeEventListener("focus", refresh);
     };
   }, []);
+  useEffect(() => {
+    if (panel?.kind !== "enroll") return;
+    let live = true;
+    const refresh = () => {
+      if (document.hidden || pending.current) return;
+      api()
+        .then((result) => { if (live) setDesk(result); })
+        .catch((error) => { if (live) setFailure(error.message); });
+    };
+    refresh();
+    const timer = setInterval(refresh, 4000);
+    return () => { live = false; clearInterval(timer); };
+  }, [panel?.kind, panel?.member?.id]);
   function go(next: Tab) {
     setAttendanceSource("manual");
     setTab(next);
@@ -196,7 +239,7 @@ export default function DeskApp({ role }: { role: Role }) {
   function open(next: Panel) {
     setMessage("");
     setFailure("");
-    retryKey.current = null;
+    if (next.kind === "create") setNewRole("member");
     if (next.kind === "term" && desk) {
       const end = desk.terms
         .filter((t) => t.member === next.member?.id)
@@ -208,9 +251,9 @@ export default function DeskApp({ role }: { role: Role }) {
     }
     setPanel(next);
   }
-  async function save(
+  async function save<T>(
     body: Record<string, unknown>,
-    done: (result: any) => void,
+    done: (result: T) => void,
   ) {
     if (pending.current) return;
     pending.current = true;
@@ -221,7 +264,7 @@ export default function DeskApp({ role }: { role: Role }) {
     if (retryKey.current?.payload !== payload)
       retryKey.current = { payload, key: crypto.randomUUID() };
     try {
-      const result = await api<Entry & { id: number }>({
+      const result = await api<T>({
         ...body,
         key: retryKey.current.key,
       });
@@ -239,22 +282,40 @@ export default function DeskApp({ role }: { role: Role }) {
   const members = desk?.members || [],
     terms = desk?.terms || [],
     events = desk?.entries || [];
-  const status = (m: Member) => membership(m, terms, today);
   const payments = desk?.payments ?? [];
+  const status = (m: Member) => membership(m, terms, payments, today);
+  const currentMembers = members.filter((m) => !m.archivedAt);
+  const archivedCount = members.length - currentMembers.length;
   const visits = events.filter(
     (e) =>
       (e.source === "manual" && e.decision === "Granted") ||
       (e.source === "k30" && e.decision === "Recorded"),
   );
   const todays = visits.filter((e) => e.day === today);
-  const active = members.filter((m) => status(m) === "Active").length;
+  const active = currentMembers.filter((m) =>
+    ["Active", "Free access"].includes(status(m)),
+  ).length;
   const matches = (m: Member) =>
-    [m.name, m.phone, memberCode(m.id)]
+    [m.name, m.phone, memberCode(m.id), memberRoleLabels[m.role]]
       .join(" ")
       .toLowerCase()
       .includes(search.toLowerCase());
   const profile =
     members.find((m) => m.id === panel?.member?.id) || panel?.member;
+  const profileSync = profile && desk?.deviceSync?.[profile.id];
+  const paymentTerm = terms.find((term) => term.id === panel?.termId);
+  const paymentPlanId = paymentTerm?.plan ?? panel?.planId;
+  const paymentBalancePaise = panel?.termId && paymentPlanId
+    ? Math.max(0, planPricePaise(paymentPlanId) - paidPaise(panel.termId, payments))
+    : null;
+  const resumeMessage = (member: Member) => {
+    const next = membership({ ...member, paused: 0 }, terms, payments, today);
+    if (next === "Payment due") return "Member resumed. Access stays blocked until the full plan fee is recorded.";
+    if (next === "Scheduled") return "Member resumed. Access starts when the paid subscription begins.";
+    if (next !== "Active" && next !== "Free access") return "Member resumed. An active paid subscription is required for access.";
+    if (!member.fingerprintEnrolled) return "Member resumed. Enroll their fingerprint on the K30 before it can work.";
+    return "Member resumed. The K30 will restore the fingerprint on the next sync.";
+  };
   function eventList(list: Entry[], simulation = false) {
     return list.length ? (
       <div className="entries">
@@ -298,7 +359,7 @@ export default function DeskApp({ role }: { role: Role }) {
   );
   function memberList(subscription: boolean) {
     const filtered = members.filter(
-      (m) => matches(m) && (!filter || status(m) === filter),
+      (m) => matches(m) && (filter ? status(m) === filter : !m.archivedAt),
     );
     return (
       <section className="card">
@@ -317,9 +378,11 @@ export default function DeskApp({ role }: { role: Role }) {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           >
-            <option value="">All statuses</option>
+            <option value="">Current members</option>
             {[
               "Active",
+              "Payment due",
+              "Free access",
               "Expired",
               "Paused",
               "Scheduled",
@@ -327,6 +390,7 @@ export default function DeskApp({ role }: { role: Role }) {
             ].map((s) => (
               <option key={s}>{s}</option>
             ))}
+            <option value="Archived">Archived ({archivedCount})</option>
           </select>
         </div>
         {filtered.length ? (
@@ -352,11 +416,13 @@ export default function DeskApp({ role }: { role: Role }) {
                         >
                           {m.name}
                         </button>
-                        <small>{memberCode(m.id)}</small>
+                        <small>{memberCode(m.id)} · {memberRoleLabels[m.role]}</small>
                       </td>
                       <td>
                         {subscription ? (
-                          latest ? (
+                          feeExempt(m.role) ? (
+                            "No subscription required"
+                          ) : latest ? (
                             <>
                               {planName(latest.plan)}
                               <small>
@@ -376,14 +442,14 @@ export default function DeskApp({ role }: { role: Role }) {
                       </td>
                       <td>
                         {navAction(
-                          subscription
+                          subscription && !m.archivedAt && !feeExempt(m.role)
                             ? latest
                               ? "Renew"
                               : "Add plan"
                             : "View",
                           () =>
                             open({
-                              kind: subscription ? "term" : "profile",
+                              kind: subscription && !m.archivedAt && !feeExempt(m.role) ? "term" : "profile",
                               member: m,
                             }),
                         )}
@@ -397,14 +463,16 @@ export default function DeskApp({ role }: { role: Role }) {
         ) : (
           <Empty
             title={
-              members.length
-                ? "No matching members"
-                : "Your member directory is empty"
+              filter === "Archived"
+                ? "No archived members"
+                : currentMembers.length
+                  ? "No matching members"
+                  : "No current members"
             }
           >
-            {members.length
+            {filter === "Archived" || currentMembers.length
               ? "Try another name or status."
-              : navAction("Add your first member", () =>
+              : navAction("Add a member", () =>
                   open({ kind: "create" }),
                 )}
           </Empty>
@@ -479,7 +547,7 @@ export default function DeskApp({ role }: { role: Role }) {
               {tab === "Attendance" && (
                 <button
                   className="primary"
-                  disabled={!members.length}
+                  disabled={!currentMembers.length}
                   onClick={() => open({ kind: "manual" })}
                 >
                   <Plus size={17} />
@@ -518,12 +586,12 @@ export default function DeskApp({ role }: { role: Role }) {
                     {[
                       {
                         label: "Total members",
-                        value: members.length,
+                        value: currentMembers.length,
                         Icon: Users,
                         tab: "Members",
                       },
                       {
-                        label: "Active subscriptions",
+                        label: "Active access",
                         value: active,
                         Icon: CreditCard,
                         tab: "Subscriptions",
@@ -726,8 +794,9 @@ export default function DeskApp({ role }: { role: Role }) {
                         <span className="chip">Simulation</span>
                       </div>
                       <p>
-                        Use a member’s numeric reader ID. Granted scans also
-                        appear under simulated check-ins.
+                        Check the app’s access rules with a numeric reader ID. This checks full payment,
+                        pause status, and recorded fingerprint enrollment. It does not scan the K30 or unlock a door.
+                        Granted results appear under simulated check-ins.
                       </p>
                       <form
                         onSubmit={(e) => {
@@ -756,7 +825,7 @@ export default function DeskApp({ role }: { role: Role }) {
                           />
                         </label>
                         <datalist id="reader-ids">
-                          {members.map((m) => (
+                          {currentMembers.map((m) => (
                             <option value={m.id} key={m.id}>
                               {m.name}
                             </option>
@@ -787,8 +856,8 @@ export default function DeskApp({ role }: { role: Role }) {
                       <h2>
                         {last
                           ? last.decision === "Granted"
-                            ? "Access granted"
-                            : "Access denied"
+                            ? "Simulation passed"
+                            : "Simulation blocked"
                           : "Ready to scan"}
                       </h2>
                       <p>
@@ -796,8 +865,8 @@ export default function DeskApp({ role }: { role: Role }) {
                           ? last.name +
                             " · " +
                             (last.decision === "Granted"
-                              ? "Simulated unlock"
-                              : last.decision + " · stays locked")
+                              ? "Eligible by app rules · no device action"
+                              : last.decision + " · no device action")
                           : "Waiting for a reader ID."}
                       </p>
                     </section>
@@ -824,6 +893,10 @@ export default function DeskApp({ role }: { role: Role }) {
                 ? "Edit member"
                 : panel.kind === "term"
                   ? "Add subscription"
+                  : panel.kind === "enroll"
+                    ? "Fingerprint setup"
+                  : panel.kind === "delete"
+                    ? "Delete member"
                   : panel.kind === "manual"
                     ? "Staff check-in"
                     : panel.kind === "payment"
@@ -857,27 +930,38 @@ export default function DeskApp({ role }: { role: Role }) {
                     action: panel.kind,
                     name: f.get("name"),
                     phone: f.get("phone"),
+                    memberRole: role === "owner" ? f.get("memberRole") : profile?.role ?? "member",
                     member: profile?.id,
                   },
-                  (r) => {
-                    setPanel({
-                      kind: "profile",
-                      member: {
-                        id: r.id,
-                        name: String(f.get("name")),
-                        phone: String(f.get("phone")),
-                        paused: profile?.paused || 0,
-                      },
-                    });
-                    setMessage(
-                      panel.kind === "create"
-                        ? "Member added. Assign a subscription to enable entry."
-                        : "Member updated.",
-                    );
+                  (r: { id: number }) => {
+                    const memberRole = (role === "owner" ? String(f.get("memberRole")) : profile?.role ?? "member") as MemberRole;
+                    const savedMember: Member = {
+                      id: r.id,
+                      name: String(f.get("name")),
+                      phone: String(f.get("phone")),
+                      role: memberRole,
+                      paused: profile?.paused || 0,
+                      archivedAt: null,
+                      fingerprintEnrolled: profile?.fingerprintEnrolled || 0,
+                      fingerprintCheckedAt: profile?.fingerprintCheckedAt || null,
+                    };
+                    if (panel.kind === "create") {
+                      if (feeExempt(memberRole)) {
+                        setPanel({ kind: "enroll", member: savedMember, onboarding: true });
+                      } else {
+                        setTermStart(today);
+                        setPlan(plans[0].id);
+                        setPanel({ kind: "term", member: savedMember, onboarding: true });
+                      }
+                    } else {
+                      setPanel({ kind: "profile", member: savedMember });
+                      setMessage("Member updated.");
+                    }
                   },
                 );
               }}
             >
+              {panel.kind === "create" && <SetupSteps current={1} free={feeExempt(newRole)} />}
               <label>
                 Full name
                 <input
@@ -897,6 +981,22 @@ export default function DeskApp({ role }: { role: Role }) {
                   defaultValue={profile?.phone}
                 />
               </label>
+              <label>
+                Access role
+                <select
+                  name="memberRole"
+                  defaultValue={profile?.role ?? "member"}
+                  disabled={role !== "owner"}
+                  onChange={(event) => setNewRole(event.target.value as MemberRole)}
+                >
+                  {memberRoles.map((memberRole) => (
+                    <option key={memberRole} value={memberRole}>
+                      {memberRoleLabels[memberRole]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p>Owner, trainer, and staff / employee have free access without a subscription. Pause access still blocks their fingerprint. Only the owner can change this role.</p>
               <button className="primary" disabled={busy}>
                 <UserPlus size={16} />
                 Save member
@@ -911,41 +1011,102 @@ export default function DeskApp({ role }: { role: Role }) {
               </div>
               <p>
                 Reader ID <b>{profile.id}</b>
+                {" · " + memberRoleLabels[profile.role]}
                 {profile.phone && " · " + profile.phone}
               </p>
+              {!profile.archivedAt && (
+                <p>
+                  Fingerprint: <b>{profile.fingerprintEnrolled ? "Enrolled on K30" : "Waiting for enrollment"}</b>
+                  {profile.fingerprintCheckedAt && " · Last checked " + timeLabel(profile.fingerprintCheckedAt)}
+                </p>
+              )}
+              <div className="sync-state" role="status">
+                <strong>K30 sync: {profileSync?.state === "current" ? "Up to date"
+                  : profileSync?.state === "failed" ? "Failed"
+                  : profileSync?.state === "pending" ? "Change pending"
+                  : profileSync?.state === "unseen" ? "Waiting for device user"
+                  : "Bridge unavailable"}</strong>
+                <small>{profileSync?.state === "failed"
+                  ? "Check the K30 bridge and retry the sync."
+                  : profileSync?.state === "pending"
+                    ? "The latest member access change has not been confirmed by the K30."
+                    : profileSync?.state === "unseen"
+                      ? "Create this reader ID on the K30 and keep the bridge running."
+                      : profileSync?.state === "disabled"
+                        ? "Configure and run the K30 bridge to sync access."
+                        : "The K30 confirmed the current access settings."}</small>
+                {profileSync?.confirmedAt && <small>Last confirmed: {new Date(profileSync.confirmedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</small>}
+              </div>
+              {profile.archivedAt && (
+                <p>
+                  Archived on {new Date(profile.archivedAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}.
+                  Attendance, subscriptions, and payments are preserved.
+                </p>
+              )}
               {canManageMembers && (
                 <div className="actions">
-                  <button
-                    className="primary"
-                    onClick={() => open({ kind: "term", member: profile })}
-                  >
-                    Add subscription
-                  </button>
-                  <button
-                    onClick={() => open({ kind: "edit", member: profile })}
-                  >
-                    Edit details
-                  </button>
+                  {!profile.archivedAt && !feeExempt(profile.role) && (
+                    <button
+                      className="primary"
+                      onClick={() => open({ kind: "term", member: profile })}
+                    >
+                      Add subscription
+                    </button>
+                  )}
+                  {!profile.archivedAt && (
+                    <button onClick={() => open({ kind: "edit", member: profile })}>
+                      Edit details
+                    </button>
+                  )}
+                  {!profile.archivedAt &&
+                    (feeExempt(profile.role) || terms.some((term) => term.member === profile.id)) && (
+                      <button onClick={() => open({ kind: "enroll", member: profile })}>
+                        {profile.fingerprintEnrolled ? "View fingerprint setup" : "Set up fingerprint"}
+                      </button>
+                    )}
+                  {!profile.archivedAt && (
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        save(
+                          {
+                            action: "pause",
+                            member: profile.id,
+                            paused: !profile.paused,
+                          },
+                          () => setMessage(profile.paused
+                            ? resumeMessage(profile)
+                            : "Member paused. The K30 will remove the fingerprint on the next sync."),
+                        )
+                      }
+                    >
+                      {profile.paused ? "Resume" : "Pause"} access
+                    </button>
+                  )}
                   <button
                     disabled={busy}
-                    onClick={() =>
-                      save(
-                        {
-                          action: "pause",
-                          member: profile.id,
-                          paused: !profile.paused,
-                        },
-                        () =>
-                          setMessage(
-                            profile.paused
-                              ? "Member resumed."
-                              : "Member paused.",
-                          ),
-                      )
-                    }
+                    onClick={() => {
+                      if (
+                        !profile.archivedAt &&
+                        !window.confirm(`Archive ${profile.name}? Their K30 fingerprint access will be blocked on the next sync. Their records will be kept.`)
+                      ) return;
+                      void save(
+                        { action: "archive", member: profile.id, archived: !profile.archivedAt },
+                        () => setMessage(
+                          profile.archivedAt
+                            ? "Member restored. K30 access follows their role, full payment, fingerprint enrollment, and pause status on the next sync."
+                            : "Member archived. The K30 will remove their fingerprint on the next sync.",
+                        ),
+                      );
+                    }}
                   >
-                    {profile.paused ? "Resume" : "Pause"} access
+                    {profile.archivedAt ? "Restore member" : "Archive member"}
                   </button>
+                  {role === "owner" && (
+                    <button className="danger-outline" onClick={() => open({ kind: "delete", member: profile })}>
+                      Delete member
+                    </button>
+                  )}
                 </div>
               )}
               <h3>Subscription history</h3>
@@ -957,36 +1118,52 @@ export default function DeskApp({ role }: { role: Role }) {
                     <small>
                       {dateLabel(t.start)} – {dateLabel(shiftDay(t.end, -1))}
                     </small>
+                    {canManageMembers && !profile.archivedAt && !feeExempt(profile.role) && t.start > today && (
+                      <button
+                        className="plain"
+                        disabled={busy}
+                        onClick={() =>
+                          save(
+                            {
+                              action: "startNow",
+                              member: profile.id,
+                              termId: t.id,
+                            },
+                            () =>
+                              setMessage(
+                                "Subscription starts today. K30 access requires full payment, an enrolled fingerprint, and resumed access.",
+                              ),
+                          )
+                        }
+                      >
+                        Start today
+                      </button>
+                    )}
                     {canRecordPayments && (
                       <>
-                        <small>
-                          {payments.some((p) => p.termId === t.id)
-                            ? rupees(
-                                payments
-                                  .filter((p) => p.termId === t.id)
-                                  .reduce((sum, p) => sum + p.amountPaise, 0) /
-                                  100,
-                              ) + " recorded"
-                            : "No payment recorded"}
+                        <small>{rupees(paidPaise(t.id, payments) / 100)} of {rupees(planPricePaise(t.plan) / 100)} recorded
+                          {!termPaid(t, payments) && ` · ${rupees(Math.max(0, planPricePaise(t.plan) - paidPaise(t.id, payments)) / 100)} due before access`}
                         </small>
-                        <button
-                          className="plain"
-                          onClick={() =>
-                            open({
-                              kind: "payment",
-                              member: profile,
-                              termId: t.id,
-                            })
-                          }
-                        >
-                          Record payment
-                        </button>
+                        {!profile.archivedAt && !feeExempt(profile.role) && !termPaid(t, payments) && (
+                          <button
+                            className="plain"
+                            onClick={() =>
+                              open({
+                                kind: "payment",
+                                member: profile,
+                                termId: t.id,
+                              })
+                            }
+                          >
+                            Record payment
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
                 ))}
               {!terms.some((t) => t.member === profile.id) && (
-                <p>No subscriptions yet.</p>
+                <p>{feeExempt(profile.role) ? "No subscription required for this role." : "No subscriptions yet."}</p>
               )}
             </>
           )}
@@ -1001,13 +1178,14 @@ export default function DeskApp({ role }: { role: Role }) {
                     start: termStart,
                     plan,
                   },
-                  () => {
-                    setMessage("Subscription saved.");
-                    setPanel({ kind: "profile", member: profile });
+                  (result: { id: string }) => {
+                    setPanel({ kind: "payment", member: profile, termId: result.id, planId: plan, onboarding: panel.onboarding });
+                    setMessage("Subscription saved. Record the full plan fee to enable access.");
                   },
                 );
               }}
             >
+              {panel.onboarding && <SetupSteps current={2} free={false} />}
               <p>
                 {profile.name} · {memberCode(profile.id)}
               </p>
@@ -1052,11 +1230,69 @@ export default function DeskApp({ role }: { role: Role }) {
               </button>
             </form>
           )}
+          {panel.kind === "enroll" && profile && (
+            <div className="enrollment-flow">
+              <SetupSteps current={feeExempt(profile.role) ? 3 : 4} free={feeExempt(profile.role)} done={Boolean(profile.fingerprintEnrolled)} />
+              <p>
+                Use reader ID <strong>{profile.id}</strong> for {profile.name} on the K30 Pro.
+                Enroll their finger under this ID and follow the terminal prompts.
+              </p>
+              {profile.fingerprintEnrolled ? (
+                <div className="enrollment-success" role="status">
+                  <span className="success-tick"><Check size={35} strokeWidth={3} /></span>
+                  <h3>Done</h3>
+                  <p>Fingerprint enrollment confirmed by the K30.</p>
+                  {status(profile) === "Scheduled" && <p>Access starts when the subscription begins.</p>}
+                  {status(profile) === "Paused" && <p>Access remains paused.</p>}
+                  {status(profile) === "Payment due" && <p>Access stays blocked until the full plan fee is recorded.</p>}
+                </div>
+              ) : (
+                <div className="enrollment-wait" role="status">
+                  <span className="waiting-pulse" aria-hidden="true" />
+                  <div>
+                    <strong>Waiting for fingerprint enrollment</strong>
+                    <small>The K30 bridge checks the device about every 15 seconds. Keep it running while the member enrolls.</small>
+                  </div>
+                </div>
+              )}
+              <div className="actions">
+                <button className="primary" onClick={() => setPanel({ kind: "profile", member: profile })}>
+                  View member
+                </button>
+                <button onClick={() => setPanel(null)}>{profile.fingerprintEnrolled ? "Done" : "Finish later"}</button>
+              </div>
+            </div>
+          )}
+          {panel.kind === "delete" && profile && role === "owner" && (
+            <form onSubmit={(event) => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              void save<{ deleted: boolean }>(
+                { action: "delete", member: profile.id, confirmName: form.get("confirmName") },
+                () => {
+                  setPanel(null);
+                  setMessage(`${profile.name} was deleted. K30 removal is queued for the next bridge sync.`);
+                },
+              );
+            }}>
+              <p>This permanently removes {profile.name}, their subscriptions, payments, and attendance history from Gym Desk. The K30 bridge will delete their device user and encrypted fingerprint backup on its next sync. Existing exported backups are unchanged.</p>
+              <label>
+                <span>Type <strong>{profile.name}</strong> to confirm</span>
+                <input name="confirmName" autoComplete="off" required />
+              </label>
+              <div className="actions">
+                <button type="button" onClick={() => setPanel({ kind: "profile", member: profile })}>Cancel</button>
+                <button className="danger" disabled={busy}>Delete permanently</button>
+              </div>
+            </form>
+          )}
           {panel.kind === "payment" && profile && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 const form = new FormData(e.currentTarget);
+                const amountPaise = Math.round(Number(form.get("amount")) * 100);
+                const fullyPaid = paymentBalancePaise !== null && amountPaise >= paymentBalancePaise;
                 void save(
                   {
                     action: "payment",
@@ -1067,16 +1303,22 @@ export default function DeskApp({ role }: { role: Role }) {
                     method: form.get("method"),
                   },
                   () => {
-                    setMessage("Payment recorded.");
-                    setPanel({ kind: "profile", member: profile });
+                    setMessage(fullyPaid
+                      ? "Full payment recorded. Eligible fingerprint access updates on the next K30 sync."
+                      : "Partial payment recorded. Access stays blocked until the full plan fee is paid.");
+                    setPanel(fullyPaid && panel.onboarding && !profile.fingerprintEnrolled
+                      ? { kind: "enroll", member: profile, onboarding: true }
+                      : { kind: "profile", member: profile });
                   },
                 );
               }}
             >
+              {panel.onboarding && <SetupSteps current={3} free={false} />}
               <p>
                 {profile.name} ·{" "}
-                {planName(terms.find((t) => t.id === panel.termId)?.plan ?? "")}
+                {planName(paymentPlanId ?? "")}
               </p>
+              {paymentBalancePaise !== null && <p>Balance due: {rupees(paymentBalancePaise / 100)}</p>}
               <label>
                 Amount received (₹)
                 <input
@@ -1084,6 +1326,7 @@ export default function DeskApp({ role }: { role: Role }) {
                   inputMode="decimal"
                   required
                   pattern="[0-9]{1,7}(\.[0-9]{1,2})?"
+                  defaultValue={paymentBalancePaise === null ? "" : paymentBalancePaise / 100}
                 />
               </label>
               <label>
@@ -1094,6 +1337,7 @@ export default function DeskApp({ role }: { role: Role }) {
                   required
                   min="2000-01-01"
                   max={today}
+                  defaultValue={today}
                 />
               </label>
               <label>
@@ -1119,7 +1363,7 @@ export default function DeskApp({ role }: { role: Role }) {
                 const f = new FormData(e.currentTarget);
                 void save(
                   { action: "manual", member: Number(f.get("member")) },
-                  (r) => {
+                  (r: Entry) => {
                     setMessage(
                       r.decision === "Granted"
                         ? r.name + " checked in."
@@ -1136,7 +1380,7 @@ export default function DeskApp({ role }: { role: Role }) {
                   <option value="" disabled>
                     Select a member
                   </option>
-                  {members.map((m) => (
+                  {currentMembers.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name} · {memberCode(m.id)}
                     </option>

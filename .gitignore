@@ -40,6 +40,8 @@ yarn-error.log*
 /.codex/
 /outputs/
 /work/
+__pycache__/
+/.k30-private/
 
 # OS metadata
 .DS_Store

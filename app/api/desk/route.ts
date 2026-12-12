@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getDeskActor } from "../../staff-auth";
-import { gymDay, plans, endOfTerm, paymentMethods } from "../../../lib/gym";
+import { gymDay, plans, endOfTerm, paymentMethods, memberRoles, memberCode, planPriceSql, type DeviceSync, type Member } from "../../../lib/gym";
+import { permissions } from "../../../lib/k30";
 
 export const dynamic = "force-dynamic";
 const reply = (body: unknown, status = 200) =>
@@ -18,8 +19,8 @@ export async function GET() {
   const [members, terms, entries, payments] = await db.batch([
     db.prepare(
       actor.role === "finance"
-        ? "SELECT id,name,'' AS phone,paused FROM members ORDER BY name COLLATE NOCASE"
-        : "SELECT id,name,phone,paused FROM members ORDER BY name COLLATE NOCASE",
+        ? "SELECT id,name,'' AS phone,role,paused,archivedAt,fingerprintEnrolled,fingerprintCheckedAt FROM members ORDER BY name COLLATE NOCASE"
+        : "SELECT id,name,phone,role,paused,archivedAt,fingerprintEnrolled,fingerprintCheckedAt FROM members ORDER BY name COLLATE NOCASE",
     ),
     db.prepare("SELECT * FROM terms ORDER BY start DESC, id"),
     db.prepare(
@@ -33,11 +34,41 @@ export async function GET() {
         : "SELECT id, termId, amountPaise, method, paidOn FROM payments ORDER BY paidOn DESC, recordedAt DESC",
     ),
   ]);
+  const deviceSync: Record<number, DeviceSync> = {};
+  const memberRows = members.results as Member[];
+  if (env.K30_DEVICE_SERIAL && env.K30_BRIDGE_TOKEN) {
+    const receipts = await db.prepare(
+      "SELECT readerId, revision, outcome, at FROM k30_receipts WHERE serial=? ORDER BY at DESC",
+    ).bind(env.K30_DEVICE_SERIAL).all<{ readerId: number; revision: string; outcome: string; at: string }>();
+    const latest = new Map<number, (typeof receipts.results)[number]>();
+    const byRevision = new Map<string, (typeof receipts.results)[number]>();
+    for (const receipt of receipts.results) {
+      if (!latest.has(receipt.readerId)) latest.set(receipt.readerId, receipt);
+      const key = `${receipt.readerId}:${receipt.revision}`;
+      if (!byRevision.has(key)) byRevision.set(key, receipt);
+    }
+    for (let offset = 0; offset < memberRows.length; offset += 90) {
+      const batch = memberRows.slice(offset, offset + 90);
+      for (const permission of await permissions(db, batch.map((member) => member.id), new Date())) {
+        const receipt = byRevision.get(`${permission.readerId}:${permission.revision}`);
+        const previous = latest.get(permission.readerId);
+        const member = batch.find((item) => item.id === permission.readerId)!;
+        deviceSync[permission.readerId] = {
+          state: receipt ? receipt.outcome === "applied" ? "current" : "failed" : previous || member.fingerprintCheckedAt ? "pending" : "unseen",
+          confirmedAt: receipt?.at ?? previous?.at ?? null,
+        };
+      }
+    }
+  } else {
+    for (const member of memberRows)
+      deviceSync[member.id] = { state: "disabled", confirmedAt: null };
+  }
   return reply({
-    members: members.results,
+    members: memberRows,
     terms: terms.results,
     entries: entries.results,
     payments: payments.results,
+    deviceSync,
     today: gymDay(),
   });
 }
@@ -71,6 +102,7 @@ export async function POST(request: Request) {
   if (b.action === "create" || b.action === "edit") {
     const name = typeof b.name === "string" ? b.name.trim() : "";
     const phone = typeof b.phone === "string" ? b.phone.trim() : "";
+    const memberRole = b.memberRole;
     if (
       !name ||
       name.length > 80 ||
@@ -80,33 +112,108 @@ export async function POST(request: Request) {
       return error(
         "Enter a member name and a valid phone number, or leave phone blank.",
       );
+    if (!memberRoles.some((role) => role === memberRole))
+      return error("Choose a valid access role.");
+    if (actor.role !== "owner") {
+      if (b.action === "create" && memberRole !== "member")
+        return error("Only the owner can assign free access roles.", 403);
+      if (b.action === "edit") {
+        const current = await db.prepare("SELECT role FROM members WHERE id=?").bind(id).first<{ role: string }>();
+        if (!current) return error("Member not found.", 404);
+        if (current.role !== memberRole)
+          return error("Only the owner can change access roles.", 403);
+      }
+    }
     if (
       b.action === "create" &&
       (typeof b.key !== "string" || !/^[a-f0-9-]{36}$/i.test(b.key))
     )
       return error("Invalid request ID.");
-    const row =
-      b.action === "create"
-        ? await db
-            .prepare(
-              "INSERT INTO members (name,phone,createKey) VALUES (?,?,?) ON CONFLICT(createKey) DO UPDATE SET createKey=excluded.createKey RETURNING id",
-            )
-            .bind(name, phone, b.key)
-            .first()
-        : await db
-            .prepare(
-              "UPDATE members SET name=?, phone=? WHERE id=? RETURNING id",
-            )
-            .bind(name, phone, id)
-            .first();
+    if (b.action === "create") {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const existing = await db.prepare("SELECT id FROM members WHERE createKey=?").bind(b.key).first<{ id: number }>();
+        if (existing) return reply(existing);
+        const count = await db.prepare("SELECT COUNT(*) AS total FROM members").first<{ total: number }>();
+        let readerId = (count?.total ?? 0) + 1;
+        const occupied = await db.prepare("SELECT id FROM members WHERE id>=? ORDER BY id").bind(readerId).all<{ id: number }>();
+        for (const row of occupied.results) {
+          if (row.id === readerId) readerId++;
+          if (row.id > readerId) break;
+        }
+        if (readerId > 2147483647) return error("No reader IDs are available.", 409);
+        const pendingDeletion = await db.prepare("SELECT 1 FROM k30_pending_deletions WHERE readerId=?").bind(readerId).first();
+        if (pendingDeletion) return error(`${memberCode(readerId)} is still being removed from the K30. Try again after the next bridge sync.`, 409);
+        await db.prepare("INSERT OR IGNORE INTO members (id,name,phone,role,createKey) VALUES (?,?,?,?,?)")
+          .bind(readerId, name, phone, memberRole, b.key).run();
+        const created = await db.prepare("SELECT id FROM members WHERE createKey=?").bind(b.key).first<{ id: number }>();
+        if (created) return reply(created);
+      }
+      return error("Reader ID changed while adding the member. Try again.", 409);
+    }
+    const row = await db
+      .prepare(
+        actor.role === "owner"
+          ? "UPDATE members SET name=?, phone=?, role=? WHERE id=? AND archivedAt IS NULL RETURNING id"
+          : "UPDATE members SET name=?, phone=? WHERE id=? AND role=? AND archivedAt IS NULL RETURNING id",
+      )
+      .bind(...(actor.role === "owner"
+        ? [name, phone, memberRole, id]
+        : [name, phone, id, memberRole]))
+      .first();
     return row ? reply(row) : error("Member not found.", 404);
   }
   if (b.action === "pause" && typeof b.paused === "boolean") {
     const row = await db
-      .prepare("UPDATE members SET paused=? WHERE id=? RETURNING id")
+      .prepare("UPDATE members SET paused=? WHERE id=? AND archivedAt IS NULL RETURNING id")
       .bind(Number(b.paused), id)
       .first();
     return row ? reply(row) : error("Member not found.", 404);
+  }
+  if (b.action === "archive" && typeof b.archived === "boolean") {
+    const row = await db
+      .prepare(
+        b.archived
+          ? "UPDATE members SET archivedAt=COALESCE(archivedAt, ?) WHERE id=? RETURNING id"
+          : "UPDATE members SET archivedAt=NULL WHERE id=? RETURNING id",
+      )
+      .bind(...(b.archived ? [new Date().toISOString(), id] : [id]))
+      .first();
+    return row ? reply(row) : error("Member not found.", 404);
+  }
+  if (b.action === "delete" && actor.role === "owner") {
+    const member = await db.prepare("SELECT name FROM members WHERE id=?").bind(id).first<{ name: string }>();
+    if (!member) return error("Member not found.", 404);
+    if (b.confirmName !== member.name) return error("Enter the member's exact name to delete them.", 400);
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO k30_pending_deletions(readerId,requestedAt) VALUES (?,?)").bind(id, new Date().toISOString()),
+      db.prepare("DELETE FROM payments WHERE termId IN (SELECT id FROM terms WHERE member=?)").bind(id),
+      db.prepare("DELETE FROM terms WHERE member=?").bind(id),
+      db.prepare("DELETE FROM entries WHERE readerId=?").bind(id),
+      db.prepare("DELETE FROM k30_receipts WHERE readerId=?").bind(id),
+      db.prepare("DELETE FROM members WHERE id=?").bind(id),
+    ]);
+    return reply({ deleted: true });
+  }
+  if (b.action === "delete") return error("Only the owner can delete members.", 403);
+  if (b.action === "startNow" && typeof b.termId === "string") {
+    const today = gymDay();
+    const row = await db
+      .prepare(
+        `UPDATE terms SET start=?
+         WHERE id=? AND member=? AND start>?
+           AND EXISTS (SELECT 1 FROM members WHERE id=? AND role='member' AND archivedAt IS NULL)
+           AND NOT EXISTS (
+             SELECT 1 FROM terms other
+             WHERE other.member=? AND other.id<>?
+               AND other.start<terms.end AND other.end>?
+           )
+         RETURNING id`,
+      )
+      .bind(today, b.termId, id, today, id, id, b.termId, today)
+      .first();
+    return row
+      ? reply(row)
+      : error("Scheduled subscription not found or its dates conflict.", 409);
   }
   if (
     typeof b.action !== "string" ||
@@ -118,6 +225,9 @@ export async function POST(request: Request) {
   const now = new Date(),
     today = gymDay(now);
   if (b.action === "payment") {
+    const member = await db.prepare("SELECT role,archivedAt FROM members WHERE id=?").bind(id).first<{ role: string; archivedAt: string | null }>();
+    if (member?.archivedAt) return error("Restore this member before recording a payment.", 409);
+    if (member?.role !== "member") return error("This role does not owe membership fees.", 409);
     const amount =
       typeof b.amount === "string"
         ? /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(b.amount.trim())
@@ -146,7 +256,10 @@ export async function POST(request: Request) {
       .prepare(
         `
       INSERT INTO payments (id, termId, amountPaise, method, paidOn, recordedBy, recordedAt)
-      SELECT ?, id, ?, ?, ?, ?, ? FROM terms WHERE id=? AND member=?
+      SELECT ?, t.id, ?, ?, ?, ?, ? FROM terms t
+      JOIN members m ON m.id=t.member AND m.role='member' AND m.archivedAt IS NULL
+      WHERE t.id=? AND t.member=?
+        AND ? <= ${planPriceSql("t.plan")} - COALESCE((SELECT SUM(existing.amountPaise) FROM payments existing WHERE existing.termId=t.id),0)
       ON CONFLICT(id) DO NOTHING
     `,
       )
@@ -159,6 +272,7 @@ export async function POST(request: Request) {
         now.toISOString(),
         b.termId,
         id,
+        paise,
       )
       .run();
     const payment = await db
@@ -172,9 +286,12 @@ export async function POST(request: Request) {
       .first();
     return payment
       ? reply(payment)
-      : error("Subscription not found or conflicting payment record.", 409);
+      : error("Payment exceeds the remaining plan balance, or the subscription is unavailable.", 409);
   }
   if (b.action === "term") {
+    const member = await db.prepare("SELECT role,archivedAt FROM members WHERE id=?").bind(id).first<{ role: string; archivedAt: string | null }>();
+    if (member?.archivedAt) return error("Restore this member before adding a subscription.", 409);
+    if (member?.role !== "member") return error("This role has free access without a subscription.", 409);
     const plan = plans.find((p) => p.id === b.plan);
     if (
       !plan ||
@@ -192,7 +309,7 @@ export async function POST(request: Request) {
     await db
       .prepare(
         `INSERT OR IGNORE INTO terms(id,member,plan,start,end)
-      SELECT ?,id,?,?,? FROM members WHERE id=? AND NOT EXISTS
+      SELECT ?,id,?,?,? FROM members WHERE id=? AND role='member' AND archivedAt IS NULL AND NOT EXISTS
       (SELECT 1 FROM terms WHERE member=? AND start<? AND end>?)`,
       )
       .bind(b.key, plan.id, b.start, end, id, id, end, b.start)
@@ -216,13 +333,19 @@ export async function POST(request: Request) {
     .prepare(
       `INSERT OR IGNORE INTO entries(id,readerId,name,source,decision,at,day)
     SELECT ?,?,coalesce(m.name,'Unknown ID'),?,CASE WHEN m.id IS NULL THEN 'Unknown ID'
+      WHEN m.archivedAt IS NOT NULL THEN 'Archived'
       WHEN m.paused=1 THEN 'Paused'
-      WHEN EXISTS(SELECT 1 FROM terms WHERE member=m.id AND start<=? AND end>?) THEN 'Granted'
+      WHEN m.role IN ('owner','trainer','employee') THEN
+        CASE WHEN ?='simulated' AND m.fingerprintEnrolled=0 THEN 'Fingerprint not enrolled' ELSE 'Granted' END
+      WHEN EXISTS(SELECT 1 FROM terms t WHERE t.member=m.id AND t.start<=? AND t.end>?
+        AND COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0)>=${planPriceSql("t.plan")}) THEN
+        CASE WHEN ?='simulated' AND m.fingerprintEnrolled=0 THEN 'Fingerprint not enrolled' ELSE 'Granted' END
+      WHEN EXISTS(SELECT 1 FROM terms t WHERE t.member=m.id AND t.start<=? AND t.end>?) THEN 'Payment due'
       WHEN EXISTS(SELECT 1 FROM terms WHERE member=m.id AND start>?) THEN 'Scheduled'
       WHEN EXISTS(SELECT 1 FROM terms WHERE member=m.id) THEN 'Expired'
       ELSE 'No subscription' END,?,? FROM (SELECT 1) LEFT JOIN members m ON m.id=?`,
     )
-    .bind(b.key, id, source, today, today, today, now.toISOString(), today, id)
+    .bind(b.key, id, source, source, today, today, source, today, today, today, now.toISOString(), today, id)
     .run();
   const event = await db
     .prepare("SELECT * FROM entries WHERE id=? AND readerId=? AND source=?")

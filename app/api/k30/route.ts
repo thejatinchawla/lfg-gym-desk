@@ -24,6 +24,15 @@ const requestSchema = z.discriminatedUnion("action", [
     .strict(),
   z
     .object({
+      action: z.literal("fingerprintStatus"),
+      readerId: id,
+      enrolled: z.boolean(),
+    })
+    .strict(),
+  z.object({ action: z.literal("pendingDeletions") }).strict(),
+  z.object({ action: z.literal("deletionApplied"), readerId: id }).strict(),
+  z
+    .object({
       action: z.literal("attendance"),
       punches: z
         .array(
@@ -71,11 +80,29 @@ export async function POST(request: Request) {
 
   const db = env.DB;
   const now = new Date();
+  if (data.action === "pendingDeletions") {
+    const rows = await db.prepare("SELECT readerId FROM k30_pending_deletions ORDER BY requestedAt LIMIT 90").all<{ readerId: number }>();
+    return reply({ readerIds: rows.results.map((row) => row.readerId) });
+  }
+  if (data.action === "deletionApplied") {
+    const row = await db.prepare("DELETE FROM k30_pending_deletions WHERE readerId=? RETURNING readerId").bind(data.readerId).first();
+    return row ? reply({ recorded: true }) : reply({ error: "Deletion request not found." }, 404);
+  }
   if (data.action === "permissions") {
     return reply({
       checkedAt: now.toISOString(),
       permissions: await permissions(db, [...new Set(data.readerIds)], now),
     });
+  }
+
+  if (data.action === "fingerprintStatus") {
+    const row = await db
+      .prepare(
+        "UPDATE members SET fingerprintEnrolled=?, fingerprintCheckedAt=? WHERE id=? RETURNING id",
+      )
+      .bind(Number(data.enrolled), now.toISOString(), data.readerId)
+      .first();
+    return row ? reply({ recorded: true }) : reply({ error: "Member not found." }, 404);
   }
 
   if (data.action === "acknowledge") {
@@ -116,6 +143,15 @@ export async function POST(request: Request) {
       stored.outcome !== data.outcome
     ) {
       return reply({ error: "Conflicting receipt ID." }, 409);
+    }
+    if (existing) {
+      await db.prepare(`
+        UPDATE k30_receipts SET at=? WHERE id=? AND EXISTS (
+          SELECT 1 FROM k30_receipts newer
+          WHERE newer.serial=? AND newer.readerId=? AND newer.revision=?
+            AND newer.outcome<>? AND newer.at>k30_receipts.at
+        )
+      `).bind(now.toISOString(), key, serial, data.readerId, data.revision, data.outcome).run();
     }
     return reply({ recorded: true });
   }

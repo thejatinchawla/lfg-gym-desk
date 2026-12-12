@@ -15,16 +15,26 @@ if (!source || !target)
   );
 
 const snapshot = JSON.parse(readFileSync(source, "utf8"));
+const withoutFingerprint = backupTables.members.filter((column) =>
+  !["fingerprintEnrolled", "fingerprintCheckedAt"].includes(column),
+);
+const columnsByTable = snapshot?.version === 1
+  ? { ...backupTables, members: withoutFingerprint.filter((column) => !["role", "archivedAt"].includes(column)) }
+  : snapshot?.version === 2
+    ? { ...backupTables, members: withoutFingerprint.filter((column) => column !== "archivedAt") }
+    : snapshot?.version === 3
+      ? { ...backupTables, members: withoutFingerprint }
+      : backupTables;
 if (
   snapshot?.format !== "lfg-gym-desk" ||
-  snapshot.version !== backupVersion ||
+  ![1, 2, 3, backupVersion].includes(snapshot.version) ||
   !Number.isFinite(Date.parse(snapshot.exportedAt)) ||
   !snapshot.tables ||
   Object.keys(snapshot.tables).length !== Object.keys(backupTables).length
 ) {
   throw new Error("Unsupported Gym Desk backup.");
 }
-for (const [table, columns] of Object.entries(backupTables)) {
+for (const [table, columns] of Object.entries(columnsByTable)) {
   const rows = snapshot.tables[table];
   if (
     !Array.isArray(rows) ||
@@ -47,6 +57,17 @@ for (const [table, columns] of Object.entries(backupTables)) {
   }
 }
 if (
+  (snapshot.version >= 2 && snapshot.tables.members.some((row) =>
+    !["member", "owner", "trainer", "employee"].includes(row.role),
+  )) ||
+  (snapshot.version >= 3 && snapshot.tables.members.some((row) =>
+    row.archivedAt !== null && (typeof row.archivedAt !== "string" || !Number.isFinite(Date.parse(row.archivedAt))),
+  )) ||
+  (snapshot.version === backupVersion && snapshot.tables.members.some((row) =>
+    ![0, 1].includes(row.fingerprintEnrolled) ||
+    (row.fingerprintCheckedAt !== null &&
+      (typeof row.fingerprintCheckedAt !== "string" || !Number.isFinite(Date.parse(row.fingerprintCheckedAt)))),
+  )) ||
   snapshot.tables.staff.some(
     (row) =>
       !["front_desk", "finance"].includes(row.role) ||
@@ -68,7 +89,7 @@ try {
     db.exec(readFileSync(new URL(migration, drizzle), "utf8"));
   }
   db.exec("BEGIN");
-  for (const [table, columns] of Object.entries(backupTables)) {
+  for (const [table, columns] of Object.entries(columnsByTable)) {
     const insert = db.prepare(
       `INSERT INTO "${table}" (${columns.map((column) => '"' + column + '"').join(",")}) VALUES (${columns.map(() => "?").join(",")})`,
     );

@@ -11,7 +11,11 @@ export const members = sqliteTable("members", {
   createKey: text().unique(),
   name: text().notNull(),
   phone: text().notNull().default(""),
+  role: text().notNull().default("member"),
   paused: integer().notNull().default(0),
+  archivedAt: text(),
+  fingerprintEnrolled: integer().notNull().default(0),
+  fingerprintCheckedAt: text(),
 });
 
 export const terms = sqliteTable(
@@ -49,6 +53,11 @@ export const k30Receipts = sqliteTable("k30_receipts", {
   revision: text().notNull(),
   outcome: text().notNull(),
   at: text().notNull(),
+});
+
+export const k30PendingDeletions = sqliteTable("k30_pending_deletions", {
+  readerId: integer().primaryKey(),
+  requestedAt: text().notNull(),
 });
 
 export const payments = sqliteTable(

@@ -4,12 +4,16 @@ An internal front desk for Lucky’s Fitness Gym in Boisar. The private Site req
 
 ## Front desk
 
-1. Add a member, then open their profile and assign a subscription. The profile shows the numeric reader ID.
-2. Use the start date to schedule an activation or enter an existing subscription. Membership covers the displayed last day in Asia/Kolkata. Renewals default to the day after the latest term or today if it has expired. A pause takes effect immediately and does not extend a term.
-3. Use **Door simulator** to scan the numeric ID. An active, unpaused subscription produces a simulated unlock and a simulated check-in. Other attempts stay in scan history with a reason.
-4. Use **Attendance → Check in** for an actual visit observed by staff. Overview totals use these successful check-ins. Choose **Simulated check-ins** in Attendance to review successful test scans.
+1. Choose **Add member**, enter their details and access role, then save. Ordinary members go straight to the subscription step; owners, trainers, and staff / employees skip fees and subscriptions.
+   The next reader ID starts at the number of stored members plus one, including archived members (for example, five records → `LFG-006`). If that number belongs to an existing member, Gym Desk uses the next free number. An ID still pending K30 deletion cannot be reused until the bridge finishes removing the old device user.
+2. Save the subscription details, then record the full plan fee. Partial payments are tracked, but an ordinary member's access remains blocked until the full price of their active subscription is recorded. Use the start date to schedule an activation. Membership covers the displayed last day in Asia/Kolkata. Renewals default to the day after the latest term or today if it has expired. A pause takes effect immediately and does not extend a term.
+3. On the K30 Pro, enroll the member's finger under the reader ID shown in Gym Desk. The fingerprint bridge checks the device about every 15 seconds and reports whether a template is present. The setup screen shows an animated check when enrollment is confirmed. **Finish later** keeps the member and subscription; reopen their profile and choose **Set up fingerprint** to continue. Gym Desk stores only the enrollment status, never the fingerprint template. The profile shows whether the current K30 access settings have been confirmed.
+4. Use **Door simulator** to check the numeric ID against the app's access rules. The simulation checks payment, pause status, and recorded fingerprint enrollment; it does not scan the terminal or unlock a door. Successful simulations appear under simulated check-ins.
+5. Use **Attendance → Check in** for an actual visit observed by staff. Overview totals use these successful check-ins. Choose **Simulated check-ins** in Attendance to review successful test scans.
+6. To remove someone from current operations, open their profile and choose **Archive member**. They move to the **Archived** status filter, cannot check in or receive a new subscription or payment, and their K30 fingerprint is removed on the next successful sync. Their profile, attendance, subscriptions, and payment history remain available. Choose **Restore member** from the archived profile to return them; access then follows their existing role, full payment, fingerprint enrollment, and pause status.
+7. The software owner can choose **Delete member** from a profile, including an archived profile. They must type the member's exact name. This permanently removes the member, subscriptions, payments, and attendance from Gym Desk. The bridge queues removal of the K30 user and its encrypted fingerprint backup; the terminal must be connected for that part to finish.
 
-The listed plans use the gym website’s prices. Assigning a plan records access dates. Record fees already received from the member’s subscription history. The Finance tab shows recorded receipts. Payment records and access dates are independent. Fingerprint enrollment and physical door actuation require a later device integration. The app stores no biometric templates.
+The listed plans use the gym website’s prices. Assigning a plan records access dates; full payment is also required before a paying member receives access. Record fees from the member’s subscription history. The Finance tab shows recorded receipts. Only the software owner can assign or change a free access role. These member roles do not grant software sign-in permissions. Free access roles cannot receive new subscriptions or fee records; any earlier history remains visible. Pausing access blocks their K30 fingerprint on the next successful sync. The app stores no biometric templates.
 
 ## Local development
 
@@ -50,7 +54,7 @@ Apply the pending D1 migration and restart the local dev server. Create three
 local test members with active, expired, and paused subscriptions, then run:
 
 ~~~sh
-node --env-file=.dev.vars scripts/k30-rehearsal.mjs http://127.0.0.1:5178 ACTIVE_ID EXPIRED_ID PAUSED_ID
+node --env-file=.dev.vars scripts/k30-rehearsal.mjs http://127.0.0.1:5173 ACTIVE_ID EXPIRED_ID PAUSED_ID
 ~~~
 
 The rehearsal writes one fixture punch to the local database. Find it under
@@ -65,13 +69,21 @@ hosted Site it also needs the Sites service credential in
 `OAI-Sites-Authorization`. Keep all credentials on the bridge.
 
 - `permissions` takes up to 90 numeric `readerIds` assigned to enrolled gym
-  members. It returns the desired allow/block state, the active term's
-  expiry instant, and a revision. Unknown IDs are blocked. Fetch fresh state
+  members. It returns the desired allow/block state, member name, the active
+  term's expiry instant for paying members, and a revision. Free access roles
+  have no expiry instant. Unknown IDs are blocked. Fetch fresh state
   before applying a grant. Reconcile managed IDs after downtime.
 - `acknowledge` takes a `readerId`, `revision`, UUID `receiptId`, and `outcome`
   of `applied` or `failed`. Retry with the same receipt ID. A new receipt for
   a stale revision is rejected. Use `applied` only after verifying the device
   state. The local rehearsal emulates this result.
+- `fingerprintStatus` takes a numeric `readerId` and `enrolled` boolean from the
+  authenticated local fingerprint bridge. It records only enrollment status and
+  the last check time. The setup screen polls Gym Desk while waiting.
+- `pendingDeletions` returns up to 90 reader IDs awaiting device cleanup.
+  After deleting the matching K30 user and local encrypted fingerprint backup,
+  the bridge calls `deletionApplied` with that `readerId`. Failed cleanup is
+  retried on the next sync.
 - `attendance` accepts up to 50 `punches` with a stable `eventId` per device,
   numeric `readerId`, and `at` as an ISO timestamp with explicit offset.
   Preserve event IDs on retries and advance the vendor log cursor only
@@ -134,8 +146,56 @@ user and second with the same status collapse because this device interface has
 no unique transaction ID. It never deletes device records. A computer on the
 same network needs to run it again to pick up later punches.
 
-This adapter does not change door permissions. The machine's blocking, renewal,
-and offline expiry behavior still need verification before door control is enabled.
+For continuous local sync, keep Gym Desk running and run the adapter with
+`--send --watch`. It retries every 60 seconds by default; `--interval 30`
+changes the interval. The adapter checks the terminal serial and refuses to
+send when its clock differs from the computer by more than two minutes. Set
+the computer to India time before correcting the terminal clock. On Windows,
+installing the requirements also installs `tzdata`, which Python needs to
+interpret India time.
+
+### Synchronize fingerprint access on this K30 Pro
+
+This terminal accepted a paused member's fingerprint even after its per-user
+disabled flag was written and read back. The fingerprint bridge therefore
+removes the enrolled fingerprint templates for blocked members and restores
+them when access is allowed. It keeps an encrypted backup in
+`.k30-private/fingerprints.dpapi`, protected by Windows DPAPI for the Windows
+user running the bridge. Back up that encrypted file securely and run the
+bridge under the same Windows account to enable restoration. It is ignored by
+Git and must not be copied into a public repository.
+
+Install `integrations/k30/requirements.txt` in the Python environment, then
+run from the repository root with the same K30 bridge environment variables:
+
+```sh
+python integrations/k30/sync_fingerprints.py --host DEVICE_IP
+python integrations/k30/sync_fingerprints.py --host DEVICE_IP --apply --watch --interval 15
+```
+
+The first command previews changes. The watcher checks Gym Desk permissions
+every 15 seconds. A paused, expired, or unsubscribed member has their K30
+fingerprint removed; an active member has their saved template restored. It
+checks the device after each change before acknowledging the app. Enrollment
+for an active member can be done on the K30 directly. For a blocked member,
+enroll after making their subscription active and resuming access.
+An active member who has not enrolled yet remains in a waiting state; the
+watcher keeps checking and does not acknowledge access as applied until a
+fingerprint appears. The bridge reports enrolled status to Gym Desk after each
+successful device check.
+
+The watcher also updates each known member's name on the K30 when their Gym
+Desk name changes, including while fingerprint access is paused. The K30 stores
+at most 24 UTF-8 bytes of a name, so longer names appear truncated on the
+terminal. The bridge preserves the device user ID, role, card, and fingerprint
+templates and checks them after a name update.
+
+Keep the bridge running whenever the K30 is in use. A pause or expiry is not
+enforced during a network or bridge outage until the next successful sync.
+On the home K30 Pro, ID 1's fingerprint was rejected after its template was
+removed while paused. The same template was restored and read back, then
+removed again; physical recognition after a future resume is still to be
+tested. Door relay behavior remains separate and untested.
 
 For automatic sync, run the same `--send` command from a scheduler on a
 computer on the terminal's network. On macOS, a user LaunchAgent can run
