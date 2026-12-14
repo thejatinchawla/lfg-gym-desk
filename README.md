@@ -114,16 +114,25 @@ signing in.
 The **Staff & backup** tab controls app roles; it does not create a Supabase
 Auth password. Provision staff sign-in accounts separately in Supabase Auth.
 
-Use **Staff & backup → Download backup** to export a dated JSON snapshot.
-The export contains private records. Keep it in restricted storage. Restore
-drills create a new local SQLite database and verify integrity and foreign
-keys. Use a new destination path for each drill.
+Use **Staff & backup → Download backup** to export a dated JSON snapshot of
+members, subscriptions, payments, attendance, staff permissions, K30 receipts,
+and pending K30 deletions. This is a consistent database snapshot, but it does
+not include Supabase Auth accounts, server secrets, or fingerprint templates.
+The export contains private records. Keep it in restricted storage outside this
+checkout. Restore drills create a new local SQLite database and verify integrity
+and foreign keys. Use a new destination path for each drill.
 
 ~~~sh
 node scripts/restore-backup.mjs lfg-gym-desk-YYYY-MM-DD.json recovered.sqlite
 ~~~
 
-Runtime secrets live outside the database. Use Supabase's database backup and recovery tools for production restore. The old `scripts/restore-backup.mjs` utility creates a standalone SQLite database from exported JSON and does not restore to Supabase.
+Runtime secrets live outside the database. Use Supabase's database backup and
+recovery tools for production restore. The old `scripts/restore-backup.mjs`
+utility creates a standalone SQLite database from exported JSON and does not
+restore to Supabase. No automatic off-site backup or tested Supabase restore is
+configured by this repository. Check the project's Supabase backup plan before
+relying on provider backups. Keep a separate, recoverable copy of the local
+DPAPI fingerprint file; it is tied to the Windows account that encrypted it.
 
 ### Read attendance from the K30 Pro
 

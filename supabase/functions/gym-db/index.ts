@@ -44,6 +44,7 @@ Deno.serve(async (request) => {
       const results: { results: Record<string, unknown>[]; meta: { changes: number } }[] = [];
       await sql.begin(async (transaction) => {
         if (writes) await transaction.unsafe("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+        else await transaction.unsafe("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
         for (const statement of statements) {
           const rows = await transaction.unsafe(statement.sql, statement.values as string[]);
           results.push({ results: Array.from(rows), meta: { changes: rows.count } });

@@ -15,22 +15,23 @@ if (!source || !target)
   );
 
 const snapshot = JSON.parse(readFileSync(source, "utf8"));
+const legacyTables = Object.fromEntries(Object.entries(backupTables).filter(([name]) => name !== "k30_pending_deletions"));
 const withoutFingerprint = backupTables.members.filter((column) =>
   !["fingerprintEnrolled", "fingerprintCheckedAt"].includes(column),
 );
 const columnsByTable = snapshot?.version === 1
-  ? { ...backupTables, members: withoutFingerprint.filter((column) => !["role", "archivedAt"].includes(column)) }
+  ? { ...legacyTables, members: withoutFingerprint.filter((column) => !["role", "archivedAt"].includes(column)) }
   : snapshot?.version === 2
-    ? { ...backupTables, members: withoutFingerprint.filter((column) => column !== "archivedAt") }
+    ? { ...legacyTables, members: withoutFingerprint.filter((column) => column !== "archivedAt") }
     : snapshot?.version === 3
-      ? { ...backupTables, members: withoutFingerprint }
-      : backupTables;
+      ? { ...legacyTables, members: withoutFingerprint }
+      : snapshot?.version === 4 ? legacyTables : backupTables;
 if (
   snapshot?.format !== "lfg-gym-desk" ||
-  ![1, 2, 3, backupVersion].includes(snapshot.version) ||
+  ![1, 2, 3, 4, backupVersion].includes(snapshot.version) ||
   !Number.isFinite(Date.parse(snapshot.exportedAt)) ||
   !snapshot.tables ||
-  Object.keys(snapshot.tables).length !== Object.keys(backupTables).length
+  Object.keys(snapshot.tables).length !== Object.keys(columnsByTable).length
 ) {
   throw new Error("Unsupported Gym Desk backup.");
 }
@@ -63,7 +64,7 @@ if (
   (snapshot.version >= 3 && snapshot.tables.members.some((row) =>
     row.archivedAt !== null && (typeof row.archivedAt !== "string" || !Number.isFinite(Date.parse(row.archivedAt))),
   )) ||
-  (snapshot.version === backupVersion && snapshot.tables.members.some((row) =>
+  (snapshot.version >= 4 && snapshot.tables.members.some((row) =>
     ![0, 1].includes(row.fingerprintEnrolled) ||
     (row.fingerprintCheckedAt !== null &&
       (typeof row.fingerprintCheckedAt !== "string" || !Number.isFinite(Date.parse(row.fingerprintCheckedAt)))),
