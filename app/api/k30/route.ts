@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { gymDay } from "../../../lib/gym";
 import { digest, permissions } from "../../../lib/k30";
+import { getDb } from "../../../db/gateway";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +61,7 @@ function reply(body: unknown, status = 200) {
 export async function POST(request: Request) {
   const expected = env.K30_BRIDGE_TOKEN;
   const serial = env.K30_DEVICE_SERIAL;
-  if (!expected || expected.length < 32 || !serial || !env.DB) {
+  if (!expected || expected.length < 32 || !serial || !env.SUPABASE_GATEWAY_URL || !env.SUPABASE_GATEWAY_TOKEN) {
     return reply({ error: "K30 Pro bridge is disabled." }, 503);
   }
   const authorization = request.headers.get("authorization");
@@ -78,7 +79,7 @@ export async function POST(request: Request) {
   );
   if (!success) return reply({ error: "Invalid bridge payload." }, 400);
 
-  const db = env.DB;
+  const db = getDb();
   const now = new Date();
   if (data.action === "pendingDeletions") {
     const rows = await db.prepare("SELECT readerId FROM k30_pending_deletions ORDER BY requestedAt LIMIT 90").all<{ readerId: number }>();
@@ -177,7 +178,7 @@ export async function POST(request: Request) {
       INSERT INTO entries (id, readerId, name, source, decision, at, day)
       SELECT ?, ?, coalesce(m.name, 'Unknown ID'), 'k30',
         CASE WHEN m.id IS NULL THEN 'Unknown ID' ELSE 'Recorded' END, ?, ?
-      FROM (SELECT 1) LEFT JOIN members m ON m.id=?
+      FROM (SELECT 1) AS one LEFT JOIN members m ON m.id=?
       ON CONFLICT(id) DO NOTHING
     `,
         )

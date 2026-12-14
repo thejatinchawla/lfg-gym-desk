@@ -1,6 +1,6 @@
 # LFG Gym Desk
 
-An internal front desk for Lucky’s Fitness Gym in Boisar. The private Site requires sign-in and stores members, subscription periods and attendance in D1. The local preview has a separate SQLite-backed D1 database.
+An internal front desk for Lucky’s Fitness Gym in Boisar. The private Site requires sign-in and stores members, subscription periods, payments and attendance in Supabase PostgreSQL. The local preview uses the same Supabase project when its server secrets are configured.
 
 ## Front desk
 
@@ -24,16 +24,16 @@ npm run install:ci
 npm run build
 ~~~
 
-On a fresh preview database, apply the tracked migrations once in order.
+Link the intended Supabase account and project, then apply tracked migrations. This checkout's personal project is `rldfbrkbbkesmlxicxem`; use the `lfg-personal` CLI profile. Do not run the legacy `drizzle/` SQLite migrations against Supabase.
 
 ~~~sh
-for migration in drizzle/*.sql; do
-  node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file "$migration" || break
-done
+supabase link --project-ref rldfbrkbbkesmlxicxem --profile lfg-personal
+supabase db push --profile lfg-personal
+supabase functions deploy gym-db --profile lfg-personal --no-verify-jwt --use-api
 npm run dev -- --hostname 127.0.0.1
 ~~~
 
-The loopback preview uses a development identity. The private hosted Site uses Sites authentication. Keep private access when publishing updates. Type-check with `npx tsc --noEmit` and build with `npm run build`.
+Set a long random `GYM_DB_TOKEN` as a Supabase Edge Function secret. Set `SUPABASE_GATEWAY_URL=https://<project-ref>.supabase.co/functions/v1/gym-db` and `SUPABASE_GATEWAY_TOKEN` to the same token in the ignored local `.dev.vars` and as private Site runtime variables. Never put the token in browser code or Git. The Edge Function accepts authenticated server requests, queries PostgreSQL inside Supabase and returns results over HTTPS. Supabase's `anon` and `authenticated` API roles have no policies on the gym tables. The loopback preview uses a development identity; the private hosted Site uses Sites authentication. Keep private access when publishing updates. Type-check with `npx tsc --noEmit` and build with `npm run build`.
 
 ## eSSL K30 Pro integration
 
@@ -50,14 +50,14 @@ The simulator evaluates the current membership immediately. The hardware integra
 The bridge endpoint stays disabled until both `K30_BRIDGE_TOKEN` and
 `K30_DEVICE_SERIAL` are set. For local development, put a randomly generated
 token of at least 32 characters and a test serial in the ignored `.dev.vars`.
-Apply the pending D1 migration and restart the local dev server. Create three
+Apply the Supabase migration and restart the local dev server. Create three
 local test members with active, expired, and paused subscriptions, then run:
 
 ~~~sh
 node --env-file=.dev.vars scripts/k30-rehearsal.mjs http://127.0.0.1:5173 ACTIVE_ID EXPIRED_ID PAUSED_ID
 ~~~
 
-The rehearsal writes one fixture punch to the local database. Find it under
+The rehearsal writes one fixture punch to Supabase. Find it under
 **Attendance → K30 Pro punches**. Gym Desk records known-member punches as
 attendance. A punch reflects the terminal's log and does not establish the
 membership decision or prove that the door opened. Unknown IDs remain visible
@@ -121,9 +121,7 @@ keys. Use a new destination path for each drill.
 node scripts/restore-backup.mjs lfg-gym-desk-YYYY-MM-DD.json recovered.sqlite
 ~~~
 
-Runtime secrets and Sites viewer invitations live outside the database.
-Production recovery into hosted D1 is a separate operator task. The restore
-script only creates a standalone local SQLite database.
+Runtime secrets and Sites viewer invitations live outside the database. Use Supabase's database backup and recovery tools for production restore. The old `scripts/restore-backup.mjs` utility creates a standalone SQLite database from exported JSON and does not restore to Supabase.
 
 ### Read attendance from the K30 Pro
 

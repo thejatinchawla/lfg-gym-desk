@@ -42,6 +42,7 @@ yarn-error.log*
 /work/
 __pycache__/
 /.k30-private/
+/supabase/.temp/
 
 # OS metadata
 .DS_Store

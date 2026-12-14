@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { getDeskActor } from "../../staff-auth";
 import { gymDay, plans, endOfTerm, paymentMethods, memberRoles, memberCode, planPriceSql, type DeviceSync, type Member } from "../../../lib/gym";
 import { permissions } from "../../../lib/k30";
+import { getDb } from "../../../db/gateway";
 
 export const dynamic = "force-dynamic";
 const reply = (body: unknown, status = 200) =>
@@ -15,22 +16,22 @@ const error = (message: string, status = 400) =>
 export async function GET() {
   const actor = await getDeskActor();
   if (!actor) return error("Gym Desk access required.", 403);
-  const db = env.DB!;
+  const db = getDb();
   const [members, terms, entries, payments] = await db.batch([
     db.prepare(
       actor.role === "finance"
-        ? "SELECT id,name,'' AS phone,role,paused,archivedAt,fingerprintEnrolled,fingerprintCheckedAt FROM members ORDER BY name COLLATE NOCASE"
-        : "SELECT id,name,phone,role,paused,archivedAt,fingerprintEnrolled,fingerprintCheckedAt FROM members ORDER BY name COLLATE NOCASE",
+        ? "SELECT id,name,'' AS phone,role,paused,archivedAt,fingerprintEnrolled,fingerprintCheckedAt FROM members ORDER BY lower(name)"
+        : "SELECT id,name,phone,role,paused,archivedAt,fingerprintEnrolled,fingerprintCheckedAt FROM members ORDER BY lower(name)",
     ),
     db.prepare("SELECT * FROM terms ORDER BY start DESC, id"),
     db.prepare(
       actor.role === "finance"
-        ? "SELECT * FROM entries WHERE 0"
-        : "SELECT * FROM entries ORDER BY at DESC, rowid DESC",
+        ? "SELECT * FROM entries WHERE FALSE"
+        : "SELECT * FROM entries ORDER BY at DESC, id DESC",
     ),
     db.prepare(
       actor.role === "front_desk"
-        ? "SELECT id, termId, amountPaise, method, paidOn FROM payments WHERE 0"
+        ? "SELECT id, termId, amountPaise, method, paidOn FROM payments WHERE FALSE"
         : "SELECT id, termId, amountPaise, method, paidOn FROM payments ORDER BY paidOn DESC, recordedAt DESC",
     ),
   ]);
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
   const raw = await request.json().catch(() => null);
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     return error("Expected a form submission.");
-  const db = env.DB!;
+  const db = getDb();
   const b = raw as Record<string, unknown>;
   if (
     (actor.role === "front_desk" && b.action === "payment") ||
@@ -143,7 +144,7 @@ export async function POST(request: Request) {
         if (readerId > 2147483647) return error("No reader IDs are available.", 409);
         const pendingDeletion = await db.prepare("SELECT 1 FROM k30_pending_deletions WHERE readerId=?").bind(readerId).first();
         if (pendingDeletion) return error(`${memberCode(readerId)} is still being removed from the K30. Try again after the next bridge sync.`, 409);
-        await db.prepare("INSERT OR IGNORE INTO members (id,name,phone,role,createKey) VALUES (?,?,?,?,?)")
+        await db.prepare("INSERT INTO members (id,name,phone,role,createKey) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING")
           .bind(readerId, name, phone, memberRole, b.key).run();
         const created = await db.prepare("SELECT id FROM members WHERE createKey=?").bind(b.key).first<{ id: number }>();
         if (created) return reply(created);
@@ -185,7 +186,7 @@ export async function POST(request: Request) {
     if (!member) return error("Member not found.", 404);
     if (b.confirmName !== member.name) return error("Enter the member's exact name to delete them.", 400);
     await db.batch([
-      db.prepare("INSERT OR IGNORE INTO k30_pending_deletions(readerId,requestedAt) VALUES (?,?)").bind(id, new Date().toISOString()),
+      db.prepare("INSERT INTO k30_pending_deletions(readerId,requestedAt) VALUES (?,?) ON CONFLICT DO NOTHING").bind(id, new Date().toISOString()),
       db.prepare("DELETE FROM payments WHERE termId IN (SELECT id FROM terms WHERE member=?)").bind(id),
       db.prepare("DELETE FROM terms WHERE member=?").bind(id),
       db.prepare("DELETE FROM entries WHERE readerId=?").bind(id),
@@ -205,7 +206,7 @@ export async function POST(request: Request) {
            AND NOT EXISTS (
              SELECT 1 FROM terms other
              WHERE other.member=? AND other.id<>?
-               AND other.start<terms.end AND other.end>?
+               AND other.start<terms."end" AND other."end">?
            )
          RETURNING id`,
       )
@@ -308,9 +309,9 @@ export async function POST(request: Request) {
     const end = endOfTerm(b.start, plan.months);
     await db
       .prepare(
-        `INSERT OR IGNORE INTO terms(id,member,plan,start,end)
+        `INSERT INTO terms(id,member,plan,start,"end")
       SELECT ?,id,?,?,? FROM members WHERE id=? AND role='member' AND archivedAt IS NULL AND NOT EXISTS
-      (SELECT 1 FROM terms WHERE member=? AND start<? AND end>?)`,
+      (SELECT 1 FROM terms WHERE member=? AND start<? AND "end">?) ON CONFLICT DO NOTHING`,
       )
       .bind(b.key, plan.id, b.start, end, id, id, end, b.start)
       .run();
@@ -331,19 +332,19 @@ export async function POST(request: Request) {
   // Decide and persist in one statement so an access change cannot race the log.
   await db
     .prepare(
-      `INSERT OR IGNORE INTO entries(id,readerId,name,source,decision,at,day)
+      `INSERT INTO entries(id,readerId,name,source,decision,at,day)
     SELECT ?,?,coalesce(m.name,'Unknown ID'),?,CASE WHEN m.id IS NULL THEN 'Unknown ID'
       WHEN m.archivedAt IS NOT NULL THEN 'Archived'
       WHEN m.paused=1 THEN 'Paused'
       WHEN m.role IN ('owner','trainer','employee') THEN
         CASE WHEN ?='simulated' AND m.fingerprintEnrolled=0 THEN 'Fingerprint not enrolled' ELSE 'Granted' END
-      WHEN EXISTS(SELECT 1 FROM terms t WHERE t.member=m.id AND t.start<=? AND t.end>?
+      WHEN EXISTS(SELECT 1 FROM terms t WHERE t.member=m.id AND t.start<=? AND t."end">?
         AND COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0)>=${planPriceSql("t.plan")}) THEN
         CASE WHEN ?='simulated' AND m.fingerprintEnrolled=0 THEN 'Fingerprint not enrolled' ELSE 'Granted' END
-      WHEN EXISTS(SELECT 1 FROM terms t WHERE t.member=m.id AND t.start<=? AND t.end>?) THEN 'Payment due'
+      WHEN EXISTS(SELECT 1 FROM terms t WHERE t.member=m.id AND t.start<=? AND t."end">?) THEN 'Payment due'
       WHEN EXISTS(SELECT 1 FROM terms WHERE member=m.id AND start>?) THEN 'Scheduled'
       WHEN EXISTS(SELECT 1 FROM terms WHERE member=m.id) THEN 'Expired'
-      ELSE 'No subscription' END,?,? FROM (SELECT 1) LEFT JOIN members m ON m.id=?`,
+      ELSE 'No subscription' END,?,? FROM (SELECT 1) AS one LEFT JOIN members m ON m.id=? ON CONFLICT DO NOTHING`,
     )
     .bind(b.key, id, source, source, today, today, source, today, today, today, now.toISOString(), today, id)
     .run();

@@ -1,4 +1,5 @@
 import { feeExempt, gymDay, planPricePaise, type MemberRole } from "./gym";
+import type { GymDatabase } from "../db/gateway";
 
 export async function digest(value: string) {
   const hash = await crypto.subtle.digest(
@@ -10,16 +11,16 @@ export async function digest(value: string) {
   ).join("");
 }
 
-export async function permissions(db: D1Database, ids: number[], now: Date) {
+export async function permissions(db: GymDatabase, ids: number[], now: Date) {
   if (!ids.length) return [];
   const today = gymDay(now);
   const { results } = await db
     .prepare(
       `
     SELECT m.id, m.name, m.role, m.paused, m.archivedAt,
-      t.plan, t.start, t.end, COALESCE(SUM(p.amountPaise), 0) AS paidPaise
+      t.plan, t.start, t."end", COALESCE(SUM(p.amountPaise), 0) AS paidPaise
     FROM members m
-    LEFT JOIN terms t ON t.member=m.id AND t.start<=? AND t.end>?
+    LEFT JOIN terms t ON t.member=m.id AND t.start<=? AND t."end">?
     LEFT JOIN payments p ON p.termId=t.id
     WHERE m.id IN (${ids.map(() => "?").join(",")})
     GROUP BY m.id, t.id

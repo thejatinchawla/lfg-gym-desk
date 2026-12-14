@@ -1,7 +1,7 @@
-import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { getDeskActor } from "../../staff-auth";
 import { backupTables, backupVersion } from "../../../lib/backup-format.mjs";
+import { getDb } from "../../../db/gateway";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
@@ -19,11 +19,11 @@ const staffSchema = z
 export async function GET(request: Request) {
   if ((await getDeskActor())?.role !== "owner")
     return reply({ error: "Owner access required." }, 403);
-  const db = env.DB!;
+  const db = getDb();
   if (new URL(request.url).searchParams.get("download") !== "backup") {
     const staff = await db
       .prepare(
-        "SELECT email,name,role,enabled FROM staff ORDER BY name COLLATE NOCASE",
+        "SELECT email,name,role,enabled FROM staff ORDER BY lower(name)",
       )
       .all();
     return reply({ staff: staff.results });
@@ -71,8 +71,7 @@ export async function POST(request: Request) {
   const { email, name, role, enabled } = parsed.data;
   if (email === actor.user.email.trim().toLowerCase())
     return reply({ error: "The owner's access is managed separately." }, 400);
-  await env
-    .DB!.prepare(
+  await getDb().prepare(
       `
     INSERT INTO staff (email,name,role,enabled) VALUES (?,?,?,?)
     ON CONFLICT(email) DO UPDATE SET name=excluded.name, role=excluded.role, enabled=excluded.enabled

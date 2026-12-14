@@ -1,6 +1,7 @@
 declare namespace Cloudflare {
   interface Env {
-    DB?: D1Database;
+    SUPABASE_GATEWAY_URL?: string;
+    SUPABASE_GATEWAY_TOKEN?: string;
     GYM_OWNER_EMAIL?: string;
     K30_BRIDGE_TOKEN?: string;
     K30_DEVICE_SERIAL?: string;
