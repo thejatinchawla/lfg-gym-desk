@@ -160,6 +160,37 @@ nav button {
   color: #b2b6b5;
   margin-left: 18px;
 }
+.aside-foot a,
+.aside-foot button {
+  display: block;
+  width: 100%;
+  margin-top: 14px;
+  color: #d6d8d8;
+  font-size: 13px;
+  text-align: left;
+}
+.aside-foot a { padding-left: 18px; }
+.aside-foot button { background: transparent; border: 0; padding: 0 0 0 18px; }
+.auth-screen {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.auth-card {
+  display: grid;
+  gap: 18px;
+  width: min(100%, 390px);
+  padding: 32px;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 16px 50px #1b1e2014;
+}
+.auth-card img { margin-bottom: 2px; }
+.auth-card label { display: grid; gap: 7px; font-size: 14px; font-weight: 650; }
+.auth-card input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; }
+.auth-card a { color: var(--red); }
 .dot,
 .dark i {
   display: inline-block;

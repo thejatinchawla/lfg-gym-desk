@@ -1,5 +1,9 @@
 "use client";
 import StaffPanel from "./staff-panel";
+import { browserAuth } from "../lib/supabase-browser";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import Image from "next/image";
 import { staffLabels, type Role } from "../lib/staff";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -172,6 +176,7 @@ async function api<T = Desk>(body?: Record<string, unknown>): Promise<T> {
 }
 
 export default function DeskApp({ role }: { role: Role }) {
+  const router = useRouter();
   const canManageMembers = role !== "finance";
   const canRecordPayments = role !== "front_desk";
   const [desk, setDesk] = useState<Desk | null>(null),
@@ -484,7 +489,7 @@ export default function DeskApp({ role }: { role: Role }) {
     <div className="shell">
       <aside>
         <div className="brand">
-          <img src="/lfg-mark.webp" alt="LFG" />
+          <Image src="/lfg-mark.webp" alt="LFG" width={52} height={42} />
           <span>GYM DESK</span>
         </div>
         <div className="location">
@@ -513,6 +518,12 @@ export default function DeskApp({ role }: { role: Role }) {
         <div className="aside-foot">
           <span className="dot" /> Front desk{" "}
           <small>Lucky’s Fitness Gym · {staffLabels[role]}</small>
+          <Link href="/account">Account settings</Link>
+          <button type="button" onClick={async () => {
+            await browserAuth().auth.signOut();
+            router.replace("/login");
+            router.refresh();
+          }}>Sign out</button>
         </div>
       </aside>
       <main>

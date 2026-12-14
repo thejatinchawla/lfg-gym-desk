@@ -1,4 +1,3 @@
-import { env } from "cloudflare:workers";
 import { getDeskActor } from "../../staff-auth";
 import { gymDay, plans, endOfTerm, paymentMethods, memberRoles, memberCode, planPriceSql, type DeviceSync, type Member } from "../../../lib/gym";
 import { permissions } from "../../../lib/k30";
@@ -37,10 +36,10 @@ export async function GET() {
   ]);
   const deviceSync: Record<number, DeviceSync> = {};
   const memberRows = members.results as Member[];
-  if (env.K30_DEVICE_SERIAL && env.K30_BRIDGE_TOKEN) {
+  if (process.env.K30_DEVICE_SERIAL && process.env.K30_BRIDGE_TOKEN) {
     const receipts = await db.prepare(
       "SELECT readerId, revision, outcome, at FROM k30_receipts WHERE serial=? ORDER BY at DESC",
-    ).bind(env.K30_DEVICE_SERIAL).all<{ readerId: number; revision: string; outcome: string; at: string }>();
+    ).bind(process.env.K30_DEVICE_SERIAL).all<{ readerId: number; revision: string; outcome: string; at: string }>();
     const latest = new Map<number, (typeof receipts.results)[number]>();
     const byRevision = new Map<string, (typeof receipts.results)[number]>();
     for (const receipt of receipts.results) {

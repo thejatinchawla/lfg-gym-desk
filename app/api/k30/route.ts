@@ -1,4 +1,3 @@
-import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { gymDay } from "../../../lib/gym";
 import { digest, permissions } from "../../../lib/k30";
@@ -59,9 +58,9 @@ function reply(body: unknown, status = 200) {
 }
 
 export async function POST(request: Request) {
-  const expected = env.K30_BRIDGE_TOKEN;
-  const serial = env.K30_DEVICE_SERIAL;
-  if (!expected || expected.length < 32 || !serial || !env.SUPABASE_GATEWAY_URL || !env.SUPABASE_GATEWAY_TOKEN) {
+  const expected = process.env.K30_BRIDGE_TOKEN;
+  const serial = process.env.K30_DEVICE_SERIAL;
+  if (!expected || expected.length < 32 || !serial || !process.env.SUPABASE_GATEWAY_URL || !process.env.SUPABASE_GATEWAY_TOKEN) {
     return reply({ error: "K30 Pro bridge is disabled." }, 503);
   }
   const authorization = request.headers.get("authorization");

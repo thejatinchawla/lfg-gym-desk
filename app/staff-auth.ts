@@ -1,14 +1,13 @@
-import { env } from "cloudflare:workers";
-import { getChatGPTUser } from "./chatgpt-auth";
+import { getGymUser } from "./gym-auth";
 import type { Role } from "../lib/staff";
 import { getDb } from "../db/gateway";
 
 export async function getDeskActor() {
-  const user = await getChatGPTUser();
-  if (!user || !env.SUPABASE_GATEWAY_URL || !env.SUPABASE_GATEWAY_TOKEN || !env.GYM_OWNER_EMAIL) return null;
+  const user = await getGymUser();
+  if (!user || !process.env.SUPABASE_GATEWAY_URL || !process.env.SUPABASE_GATEWAY_TOKEN || !process.env.GYM_OWNER_EMAIL) return null;
 
   const email = user.email.trim().toLowerCase();
-  if (email === env.GYM_OWNER_EMAIL.trim().toLowerCase()) {
+  if (email === process.env.GYM_OWNER_EMAIL.trim().toLowerCase()) {
     return { user, role: "owner" as Role };
   }
   const staff = await getDb().prepare(

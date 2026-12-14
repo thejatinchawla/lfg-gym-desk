@@ -1,6 +1,6 @@
 # LFG Gym Desk
 
-An internal front desk for Lucky’s Fitness Gym in Boisar. The private Site requires sign-in and stores members, subscription periods, payments and attendance in Supabase PostgreSQL. The local preview uses the same Supabase project when its server secrets are configured.
+An internal front desk for Lucky’s Fitness Gym in Boisar. The Vercel app uses Supabase Auth for staff sign-in and stores members, subscription periods, payments and attendance in Supabase PostgreSQL. The local app uses the same Supabase project when its server secrets are configured.
 
 ## Front desk
 
@@ -20,7 +20,7 @@ The listed plans use the gym website’s prices. Assigning a plan records access
 Use Node 22.13 or newer and run the following in this directory.
 
 ~~~sh
-npm run install:ci
+npm ci
 npm run build
 ~~~
 
@@ -33,7 +33,7 @@ supabase functions deploy gym-db --profile lfg-personal --no-verify-jwt --use-ap
 npm run dev -- --hostname 127.0.0.1
 ~~~
 
-Set a long random `GYM_DB_TOKEN` as a Supabase Edge Function secret. Set `SUPABASE_GATEWAY_URL=https://<project-ref>.supabase.co/functions/v1/gym-db` and `SUPABASE_GATEWAY_TOKEN` to the same token in the ignored local `.dev.vars` and as private Site runtime variables. Never put the token in browser code or Git. The Edge Function accepts authenticated server requests, queries PostgreSQL inside Supabase and returns results over HTTPS. Supabase's `anon` and `authenticated` API roles have no policies on the gym tables. The loopback preview uses a development identity; the private hosted Site uses Sites authentication. Keep private access when publishing updates. Type-check with `npx tsc --noEmit` and build with `npm run build`.
+Set a long random `GYM_DB_TOKEN` as a Supabase Edge Function secret. Set `SUPABASE_GATEWAY_URL=https://<project-ref>.supabase.co/functions/v1/gym-db` and `SUPABASE_GATEWAY_TOKEN` to the same token in the ignored local `.env.local` and as private Vercel project variables. Also set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for Supabase Auth, `GYM_OWNER_EMAIL` for the owner role, and the K30 bridge token and serial when using the device. Never put private tokens in browser code or Git. The Edge Function accepts authenticated server requests, queries PostgreSQL inside Supabase and returns results over HTTPS. Supabase's `anon` and `authenticated` API roles have no policies on the gym tables. Type-check with `npx tsc --noEmit` and build with `npm run build`.
 
 ## eSSL K30 Pro integration
 
@@ -65,8 +65,8 @@ under K30 Pro punches and are excluded from the Overview totals.
 
 The gym-side bridge will send JSON to `POST /api/k30`, with a bearer token in
 `Authorization` and the expected device serial in `X-K30-Serial`. For a private
-hosted Site it also needs the Sites service credential in
-`OAI-Sites-Authorization`. Keep all credentials on the bridge.
+hosted Vercel app, point the bridge's `--url` to the HTTPS `/api/k30`
+endpoint. Keep the bridge token on the gym-side computer.
 
 - `permissions` takes up to 90 numeric `readerIds` assigned to enrolled gym
   members. It returns the desired allow/block state, member name, the active
@@ -98,10 +98,9 @@ loop alone cannot enforce a new revocation on a disconnected terminal.
 
 ## Staff access and recovery
 
-Set `GYM_OWNER_EMAIL` to the owner's ChatGPT sign-in email in the Sites runtime
-configuration. Keep the Site on an email allowlist. The owner's role comes
-from that setting and cannot be assigned through the app. Each staff member
-needs both a Sites viewer invitation and an enabled role under **Staff & backup**.
+Set `GYM_OWNER_EMAIL` to the owner's Supabase Auth email in Vercel. The owner's
+role comes from that setting and cannot be assigned through the app. Each staff
+member needs a Supabase Auth account and an enabled role under **Staff & backup**.
 
 - **Front desk** manages member profiles and subscriptions, records attendance,
   and can use the door simulator.
@@ -109,8 +108,11 @@ needs both a Sites viewer invitation and an enabled role under **Staff & backup*
   payments. Member phone numbers and attendance are hidden from this role.
 - **Owner** has both sets of permissions and manages staff access and backups.
 
-For loopback development, add `GYM_OWNER_EMAIL=seedy@sites.test` to the ignored
-`.dev.vars` file. The hosted owner email belongs in Sites runtime settings.
+For local development, set the same owner email in the ignored `.env.local` file.
+The owner can change their initial password under **Account settings** after
+signing in.
+The **Staff & backup** tab controls app roles; it does not create a Supabase
+Auth password. Provision staff sign-in accounts separately in Supabase Auth.
 
 Use **Staff & backup → Download backup** to export a dated JSON snapshot.
 The export contains private records. Keep it in restricted storage. Restore
@@ -121,7 +123,7 @@ keys. Use a new destination path for each drill.
 node scripts/restore-backup.mjs lfg-gym-desk-YYYY-MM-DD.json recovered.sqlite
 ~~~
 
-Runtime secrets and Sites viewer invitations live outside the database. Use Supabase's database backup and recovery tools for production restore. The old `scripts/restore-backup.mjs` utility creates a standalone SQLite database from exported JSON and does not restore to Supabase.
+Runtime secrets live outside the database. Use Supabase's database backup and recovery tools for production restore. The old `scripts/restore-backup.mjs` utility creates a standalone SQLite database from exported JSON and does not restore to Supabase.
 
 ### Read attendance from the K30 Pro
 
@@ -129,7 +131,7 @@ The local adapter uses the terminal's TCP port. Install its pinned dependency
 in a Python virtual environment with `pip install -r integrations/k30/requirements.txt`.
 Set `K30_DEVICE_SERIAL` to the serial read from the terminal. For uploads, set
 `K30_BRIDGE_TOKEN` to the same value as the Gym Desk server's bridge token.
-For a private hosted Site, set `K30_SITES_TOKEN` to its service credential.
+For a hosted Vercel app, set `--url` to its HTTPS `/api/k30` endpoint.
 
 ```sh
 python integrations/k30/sync_attendance.py --host DEVICE_IP
@@ -156,6 +158,9 @@ the ignored `.dev.vars` file and runs the adapter through the sibling
 `work/k30-venv` environment. The **LFG K30 Attendance Bridge** scheduled task
 starts it at sign-in. The local Gym Desk server must be running for uploads;
 the adapter retries when it is temporarily unavailable.
+To send to Vercel, set `K30_APP_URL=https://<gym-desk-host>/api/k30` in
+`.dev.vars` and restart the scheduled task. The same setting applies to the
+fingerprint bridge.
 
 ### Synchronize fingerprint access on this K30 Pro
 
@@ -206,7 +211,8 @@ enforced during a network or bridge outage until the next successful sync.
 On the home K30 Pro, ID 1's fingerprint was rejected after its template was
 removed while paused. The same template was restored and read back, then
 removed again; physical recognition after a future resume is still to be
-tested. Door relay behavior remains separate and untested.
+tested. The door unlocked in an earlier device test, but the full sequence
+must be repeated with a new member after the fresh start.
 
 For automatic sync, run the same `--send` command from a scheduler on a
 computer on the terminal's network. On macOS, a user LaunchAgent can run

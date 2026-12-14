@@ -1,4 +1,3 @@
-import { env } from "cloudflare:workers";
 
 type Result<T> = { results: T[]; meta: { changes: number } };
 
@@ -84,8 +83,8 @@ export class GymDatabase {
 let cached: { url: string; token: string; db: GymDatabase } | undefined;
 
 export function getDb() {
-  const url = env.SUPABASE_GATEWAY_URL;
-  const token = env.SUPABASE_GATEWAY_TOKEN;
+  const url = process.env.SUPABASE_GATEWAY_URL;
+  const token = process.env.SUPABASE_GATEWAY_TOKEN;
   if (!url || !token) throw new Error("Supabase gateway is not configured.");
   if (!cached || cached.url !== url || cached.token !== token)
     cached = { url, token, db: new GymDatabase(url, token) };

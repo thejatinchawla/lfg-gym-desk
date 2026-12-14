@@ -42,8 +42,8 @@ export default function StaffPanel() {
         <section className="card pad">
           <h2>{editing ? "Edit staff access" : "Add staff access"}</h2>
           <p>
-            Use their ChatGPT sign-in email. The owner also needs to add them as
-            a viewer in Sites.
+            Use their Supabase Auth sign-in email. The owner must also create
+            their Auth account before they can sign in.
           </p>
           <form
             onSubmit={async (e) => {

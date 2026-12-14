@@ -1,11 +1,11 @@
 import DeskApp from "./desk";
-import { requireChatGPTUser } from "./chatgpt-auth";
+import { requireGymUser } from "./gym-auth";
 
 import { getDeskActor } from "./staff-auth";
 
 export const dynamic = "force-dynamic";
 export default async function Page() {
-  await requireChatGPTUser("/");
+  await requireGymUser();
   const actor = await getDeskActor();
   if (!actor)
     return (
