@@ -153,6 +153,11 @@ send when its clock differs from the computer by more than two minutes. Set
 the computer to India time before correcting the terminal clock. On Windows,
 installing the requirements also installs `tzdata`, which Python needs to
 interpret India time.
+On the Windows test computer, `scripts/run-k30-attendance-bridge.ps1` reads
+the ignored `.dev.vars` file and runs the adapter through the sibling
+`work/k30-venv` environment. The **LFG K30 Attendance Bridge** scheduled task
+starts it at sign-in. The local Gym Desk server must be running for uploads;
+the adapter retries when it is temporarily unavailable.
 
 ### Synchronize fingerprint access on this K30 Pro
 
