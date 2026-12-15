@@ -1261,8 +1261,12 @@ export default function DeskApp({ role }: { role: Role }) {
                 <div className="enrollment-wait" role="status">
                   <span className="waiting-pulse" aria-hidden="true" />
                   <div>
-                    <strong>Waiting for fingerprint enrollment</strong>
-                    <small>The K30 bridge checks the device about every 15 seconds. Keep it running while the member enrolls.</small>
+                    <strong>{profileSync?.state === "unseen" ? `K30 has not confirmed reader ID ${profile.id}` : "Waiting for fingerprint enrollment"}</strong>
+                    <small>{profileSync?.state === "unseen"
+                      ? `On the K30, create user ID ${profile.id} and save the finger under that exact numeric ID. A finger saved under another ID will not count for this member.`
+                      : "The K30 bridge checks the device about every 15 seconds. Keep it running while the member enrolls."}</small>
+                    {status(profile) === "Scheduled" && <small>The fingerprint can be saved now; door access starts when the subscription begins.</small>}
+                    {status(profile) === "Payment due" && <small>Door access stays blocked until the full plan fee is recorded.</small>}
                   </div>
                 </div>
               )}
