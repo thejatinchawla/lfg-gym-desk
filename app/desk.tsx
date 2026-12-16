@@ -129,17 +129,29 @@ function Dialog({
   title,
   close,
   children,
+  page = false,
 }: {
   title: string;
   close: () => void;
   children: React.ReactNode;
+  page?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    if (page) return;
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();
-  }, []);
+  }, [page]);
+  if (page) return (
+    <main className="member-workspace">
+      <header className="member-workspace-header">
+        <div><span className="kicker">LFG / MEMBER RECORD</span><h1>{title}</h1></div>
+        <button onClick={close}><ArrowRight size={16} className="back-arrow" /> Back</button>
+      </header>
+      <div className="member-workspace-body">{children}</div>
+    </main>
+  );
   return (
     <dialog
       ref={ref}
@@ -178,13 +190,13 @@ async function api<T = Desk>(body?: Record<string, unknown>): Promise<T> {
   return result;
 }
 
-export default function DeskApp({ role }: { role: Role }) {
+export default function DeskApp({ role, memberPageId, initialAction, initialTermId }: { role: Role; memberPageId?: number; initialAction?: "edit" | "term" | "enroll" | "payment" | "delete"; initialTermId?: string }) {
   const router = useRouter();
   const canManageMembers = role !== "finance";
   const canRecordPayments = role !== "front_desk";
   const [desk, setDesk] = useState<Desk | null>(null),
     [tab, setTab] = useState<Tab>(role === "finance" ? "Finance" : "Overview");
-  const [panel, setPanel] = useState<Panel | null>(null),
+  const [panel, setPanel] = useState<Panel | null>(memberPageId ? { kind: initialAction ?? "profile", termId: initialTermId, onboarding: initialAction === "term" || initialAction === "enroll" } : null),
     [search, setSearch] = useState(""),
     [filter, setFilter] = useState("");
   const [message, setMessage] = useState(""),
@@ -245,6 +257,13 @@ export default function DeskApp({ role }: { role: Role }) {
     setPanel(null);
   }
   function open(next: Panel) {
+    if (!memberPageId && next.member?.id && next.kind !== "create" && next.kind !== "manual") {
+      const query = new URLSearchParams();
+      if (next.kind !== "profile") query.set("setup", next.kind);
+      if (next.termId) query.set("term", next.termId);
+      router.push(`/members/${next.member.id}${query.size ? `?${query}` : ""}`);
+      return;
+    }
     setMessage("");
     setFailure("");
     if (next.kind === "create") setNewRole("member");
@@ -316,13 +335,25 @@ export default function DeskApp({ role }: { role: Role }) {
       .toLowerCase()
       .includes(search.toLowerCase());
   const profile =
-    members.find((m) => m.id === panel?.member?.id) || panel?.member;
+    members.find((m) => m.id === (panel?.member?.id ?? memberPageId)) || panel?.member;
+  useEffect(() => {
+    if (!memberPageId && panel?.kind === "profile" && panel.member?.id) {
+      router.push(`/members/${panel.member.id}`);
+      setPanel(null);
+    }
+  }, [memberPageId, panel, router]);
   const profileSync = profile && desk?.deviceSync?.[profile.id];
   const paymentTerm = terms.find((term) => term.id === panel?.termId);
   const paymentPlanId = paymentTerm?.plan ?? panel?.planId;
   const paymentBalancePaise = panel?.termId && paymentPlanId
     ? Math.max(0, planPricePaise(paymentPlanId) - paidPaise(panel.termId, payments))
     : null;
+  useEffect(() => {
+    if (memberPageId && panel?.kind === "term" && !termStart && desk) {
+      const end = desk.terms.filter((term) => term.member === memberPageId).map((term) => term.end).sort().pop();
+      setTermStart(end && end > desk.today ? end : desk.today);
+    }
+  }, [memberPageId, panel?.kind, termStart, desk]);
   const resumeMessage = (member: Member) => {
     const next = membership({ ...member, paused: 0 }, terms, payments, today, paidTermIds);
     if (next === "Payment due") return "Member resumed. Access stays blocked until the full plan fee is recorded.";
@@ -521,10 +552,10 @@ export default function DeskApp({ role }: { role: Role }) {
             })
             .map((t) => (
               <button
-                aria-current={tab === t.name ? "page" : undefined}
-                className={tab === t.name ? "selected" : ""}
+                aria-current={(memberPageId ? t.name === (role === "finance" ? "Finance" : "Members") : tab === t.name) ? "page" : undefined}
+                className={(memberPageId ? t.name === (role === "finance" ? "Finance" : "Members") : tab === t.name) ? "selected" : ""}
                 key={t.name}
-                onClick={() => go(t.name)}
+                onClick={() => memberPageId ? router.push("/") : go(t.name)}
               >
                 <t.icon size={18} />
                 {t.name}
@@ -542,7 +573,7 @@ export default function DeskApp({ role }: { role: Role }) {
           }}>Sign out</button>
         </div>
       </aside>
-      <main>
+      {!memberPageId && <main>
         <header className="top">
           <span>
             Gym desk <ChevronRight size={14} /> <b>{tab}</b>
@@ -932,9 +963,12 @@ export default function DeskApp({ role }: { role: Role }) {
             </>
           )}
         </div>
-      </main>
-      {panel && desk && (
+      </main>}
+      {memberPageId && !desk && <main className="member-workspace"><p>Loading member record…</p></main>}
+      {memberPageId && desk && !profile && <main className="member-workspace"><h1>Member not found</h1><p>This member may have been deleted.</p><Link href="/">Back to Gym Desk</Link></main>}
+      {panel && desk && (panel.kind !== "profile" || Boolean(memberPageId)) && (
         <Dialog
+          page={Boolean(memberPageId)}
           title={
             panel.kind === "create"
               ? "Add member"
@@ -954,7 +988,10 @@ export default function DeskApp({ role }: { role: Role }) {
           }
           close={() => {
             if (!busy) {
-              setPanel(null);
+              if (memberPageId) {
+                if (panel.kind === "profile") router.push("/");
+                else setPanel({ kind: "profile" });
+              } else setPanel(null);
               setFailure("");
             }
           }}
@@ -995,13 +1032,7 @@ export default function DeskApp({ role }: { role: Role }) {
                       fingerprintCheckedAt: profile?.fingerprintCheckedAt || null,
                     };
                     if (panel.kind === "create") {
-                      if (feeExempt(memberRole)) {
-                        setPanel({ kind: "enroll", member: savedMember, onboarding: true });
-                      } else {
-                        setTermStart(today);
-                        setPlan(plans[0].id);
-                        setPanel({ kind: "term", member: savedMember, onboarding: true });
-                      }
+                      router.push(`/members/${savedMember.id}?setup=${feeExempt(memberRole) ? "enroll" : "term"}`);
                     } else {
                       setPanel({ kind: "profile", member: savedMember });
                       setMessage("Member updated.");
@@ -1054,6 +1085,9 @@ export default function DeskApp({ role }: { role: Role }) {
           )}
           {panel.kind === "profile" && profile && (
             <>
+              <section className="member-hero">
+                <div className="member-avatar" aria-hidden="true">{profile.name.trim().split(/\s+/).map((word) => word[0]).slice(0, 2).join("").toUpperCase()}</div>
+                <div className="member-hero-details">
               <div className="row detail">
                 <span className="mono">{memberCode(profile.id)}</span>
                 <Badge value={status(profile) === "Payment due" ? "Payment pending" : status(profile)} />
@@ -1064,6 +1098,11 @@ export default function DeskApp({ role }: { role: Role }) {
                 {" · " + memberRoleLabels[profile.role]}
                 {profile.phone && " · " + profile.phone}
               </p>
+                </div>
+              </section>
+              <div className="member-grid">
+              <section className="member-card">
+                <div className="member-card-heading"><span className="kicker">01 / ACCESS</span><h2>Fingerprint & door</h2></div>
               {!profile.archivedAt && (
                 <p>
                   Fingerprint: <b>{profile.fingerprintEnrolled ? "Enrolled on K30" : "Waiting for enrollment"}</b>
@@ -1093,6 +1132,9 @@ export default function DeskApp({ role }: { role: Role }) {
                   Attendance, subscriptions, and payments are preserved.
                 </p>
               )}
+              </section>
+              <section className="member-card">
+                <div className="member-card-heading"><span className="kicker">02 / MANAGE</span><h2>Member actions</h2></div>
               {canManageMembers && (
                 <div className="actions">
                   {!profile.archivedAt && !feeExempt(profile.role) && (
@@ -1159,7 +1201,12 @@ export default function DeskApp({ role }: { role: Role }) {
                   )}
                 </div>
               )}
+              {!canManageMembers && <p>Payment records are available in the subscription section.</p>}
+              </section>
+              <section className="member-card member-card-wide">
+              <div className="member-card-heading"><span className="kicker">03 / BILLING</span>
               <h3>Subscription history</h3>
+              </div>
               {terms
                 .filter((t) => t.member === profile.id)
                 .map((t) => (
@@ -1215,6 +1262,8 @@ export default function DeskApp({ role }: { role: Role }) {
               {!terms.some((t) => t.member === profile.id) && (
                 <p>{feeExempt(profile.role) ? "No subscription required for this role." : "No subscriptions yet."}</p>
               )}
+              </section>
+              </div>
             </>
           )}
           {panel.kind === "term" && profile && (
@@ -1313,7 +1362,7 @@ export default function DeskApp({ role }: { role: Role }) {
                 <button className="primary" onClick={() => setPanel({ kind: "profile", member: profile })}>
                   View member
                 </button>
-                <button onClick={() => setPanel(null)}>{profile.fingerprintEnrolled ? "Done" : "Finish later"}</button>
+                <button onClick={() => memberPageId ? setPanel({ kind: "profile" }) : setPanel(null)}>{profile.fingerprintEnrolled ? "Done" : "Finish later"}</button>
               </div>
             </div>
           )}
@@ -1324,7 +1373,8 @@ export default function DeskApp({ role }: { role: Role }) {
               void save<{ deleted: boolean }>(
                 { action: "delete", member: profile.id, confirmName: form.get("confirmName") },
                 () => {
-                  setPanel(null);
+                  if (memberPageId) router.push("/");
+                  else setPanel(null);
                   setMessage(`${profile.name} was deleted. K30 removal is queued for the next bridge sync.`);
                 },
               );
@@ -1407,10 +1457,10 @@ export default function DeskApp({ role }: { role: Role }) {
               </label>
               <div className="actions">
                 <button className="primary" disabled={busy}>Save payment</button>
-                {panel.onboarding && <button type="button" disabled={busy} onClick={() => {
+                <button type="button" disabled={busy} onClick={() => {
                   setPanel({ kind: "profile", member: profile });
-                  setMessage("Member added with payment pending. Record the fee from their profile or Finance when it is received.");
-                }}>Pay later</button>}
+                  setMessage("Payment pending. Record the fee from this member page or Finance when it is received.");
+                }}>Pay later</button>
               </div>
             </form>
           )}
