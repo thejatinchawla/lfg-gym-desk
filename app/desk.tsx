@@ -87,9 +87,9 @@ function Badge({ value }: { value: string }) {
     <span
       className={
         "badge " +
-        (["Active", "Free access", "Granted"].includes(value)
+        (["Active", "Free access", "Granted", "Enrolled"].includes(value)
           ? "green"
-          : value === "Payment pending"
+          : value === "Payment pending" || value === "Scan pending"
             ? "amber"
           : value === "Scheduled"
             ? "blue"
@@ -202,7 +202,8 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     [tab, setTab] = useState<Tab>(role === "finance" ? "Finance" : "Overview");
   const [panel, setPanel] = useState<Panel | null>(memberPageId ? { kind: initialAction ?? "profile", termId: initialTermId, onboarding: initialAction === "term" || initialAction === "enroll" } : null),
     [search, setSearch] = useState(""),
-    [filter, setFilter] = useState("");
+    [filter, setFilter] = useState(""),
+    [memberSort, setMemberSort] = useState("name-asc");
   const [message, setMessage] = useState(""),
     [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
@@ -413,9 +414,17 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     </button>
   );
   function memberList(subscription: boolean) {
-    const filtered = members.filter(
-      (m) => matches(m) && (filter === "Payment pending" ? pendingTerms(m).length > 0 : filter ? status(m) === filter : !m.archivedAt),
-    );
+    const fingerprintPendingCount = currentMembers.filter((member) => !member.fingerprintEnrolled).length;
+    const filtered = members.filter((m) => matches(m) && (
+      filter === "Payment pending" ? pendingTerms(m).length > 0
+      : filter === "Fingerprint pending" ? !m.archivedAt && !m.fingerprintEnrolled
+      : filter ? status(m) === filter : !m.archivedAt
+    )).sort((a, b) => {
+      if (memberSort === "id-asc") return a.id - b.id;
+      if (memberSort === "id-desc") return b.id - a.id;
+      const byName = a.name.localeCompare(b.name, "en-IN", { sensitivity: "base" });
+      return (memberSort === "name-desc" ? -byName : byName) || a.id - b.id;
+    });
     return (
       <section className="card">
         <div className="tools">
@@ -438,6 +447,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
               "Active",
               "Payment due",
               "Payment pending",
+              "Fingerprint pending",
               "Free access",
               "Expired",
               "Paused",
@@ -448,6 +458,16 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
             ))}
             <option value="Archived">Archived ({archivedCount})</option>
           </select>
+          <select aria-label="Sort members" value={memberSort} onChange={(event) => setMemberSort(event.target.value)}>
+            <option value="name-asc">Name A–Z</option>
+            <option value="name-desc">Name Z–A</option>
+            <option value="id-asc">Reader ID: low to high</option>
+            <option value="id-desc">Reader ID: high to low</option>
+          </select>
+        </div>
+        <div className="member-list-summary" aria-live="polite">
+          <span>Showing <strong>{filtered.length}</strong> of <strong>{filter === "Archived" ? archivedCount : currentMembers.length}</strong> {filter === "Archived" ? "archived" : "current"} members</span>
+          <button type="button" className="plain" onClick={() => setFilter("Fingerprint pending")}>{fingerprintPendingCount} fingerprint{fingerprintPendingCount === 1 ? "" : "s"} pending</button>
         </div>
         {filtered.length ? (
           <div className="scroll">
@@ -457,6 +477,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   <th>Member</th>
                   <th>{subscription ? "Latest subscription" : "Contact"}</th>
                   <th>Status</th>
+                  <th>Fingerprint</th>
                   <th>Action</th>
                 </tr>
               </thead>
@@ -494,6 +515,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                         <Badge value={status(m) === "Payment due" ? "Payment pending" : status(m)} />
                         {pendingTerm && status(m) !== "Payment due" && <> <Badge value="Payment pending" /></>}
                       </td>
+                      <td><Badge value={m.archivedAt ? "Archived" : m.fingerprintEnrolled ? "Enrolled" : "Scan pending"} /></td>
                       <td>
                         {navAction(
                           pendingTerm && canRecordPayments

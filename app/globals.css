@@ -536,6 +536,17 @@ select {
 .tools {
   flex-wrap: wrap;
 }
+.member-list-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 0 24px 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.member-list-summary strong { color: var(--ink); }
+.member-list-summary .plain { font-size: 13px; }
 .scan p,
 dialog p {
   margin: 14px 0;
@@ -944,6 +955,7 @@ dialog form > .primary:last-child {
   .tools select {
     max-width: 100%;
   }
+  .member-list-summary { padding: 0 16px 16px; }
   td,
   th {
     padding: 12px;
