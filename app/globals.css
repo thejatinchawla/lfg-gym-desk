@@ -685,6 +685,8 @@ dialog form > .primary:last-child {
 .member-card .history strong { font-size: 16px; }
 .member-card .history small { margin-top: 7px; }
 .member-card .history button { margin-top: 10px; }
+.subscription-payment-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; }
+.subscription-payment-actions small { flex-basis: 100%; }
 .member-payments { display: grid; gap: 8px; margin-top: 18px; }
 .member-payment {
   display: flex;

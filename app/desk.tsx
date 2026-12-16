@@ -56,7 +56,7 @@ const tabs = [
 ] as const;
 type Tab = (typeof tabs)[number]["name"];
 type Panel = {
-  kind: "create" | "edit" | "term" | "enroll" | "profile" | "delete" | "manual" | "payment" | "deletePayment" | "deleteTerm";
+  kind: "create" | "edit" | "term" | "enroll" | "profile" | "delete" | "manual" | "payment" | "deletePayment";
   termId?: string;
   paymentId?: string;
   planId?: string;
@@ -984,8 +984,6 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     ? "Delete member"
                   : panel.kind === "deletePayment"
                     ? "Remove payment record"
-                  : panel.kind === "deleteTerm"
-                    ? "Delete subscription"
                   : panel.kind === "manual"
                     ? "Staff check-in"
                     : panel.kind === "payment"
@@ -1248,18 +1246,16 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                           {!termPaid(t, payments) && ` · ${rupees(Math.max(0, planPricePaise(t.plan) - paidPaise(t.id, payments)) / 100)} due before access`}
                         </small>
                         {!profile.archivedAt && !feeExempt(profile.role) && !termPaid(t, payments) && (
-                          <button
-                            className="plain"
-                            onClick={() =>
-                              open({
-                                kind: "payment",
-                                member: profile,
-                                termId: t.id,
-                              })
-                            }
-                          >
-                            Record payment
-                          </button>
+                          <div className="subscription-payment-actions">
+                            <button className="plain" onClick={() => open({ kind: "payment", member: profile, termId: t.id })}>Record payment</button>
+                            <button className="primary" disabled={busy} onClick={() => void save<{ paid: boolean; amountPaise: number; alreadyPaid?: boolean }>(
+                              { action: "markFullyPaid", member: profile.id, termId: t.id },
+                              (result) => setMessage(result.alreadyPaid
+                                ? "This subscription is already fully paid. The member page has been refreshed."
+                                : `${rupees(result.amountPaise / 100)} recorded as fully paid today. Payment method was not recorded; K30 access updates on the next successful sync.`),
+                            )}>Fully paid</button>
+                            <small>Use Fully paid after receiving the remaining balance. The payment method will be left unspecified.</small>
+                          </div>
                         )}
                         <div className="member-payments">
                           {payments.filter((payment) => payment.termId === t.id).map((payment) => (
@@ -1270,11 +1266,6 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                           ))}
                         </div>
                       </>
-                    )}
-                    {role === "owner" && (
-                      payments.some((payment) => payment.termId === t.id)
-                        ? <small>Remove the payment records before deleting this subscription.</small>
-                        : <button className="plain danger-text" onClick={() => open({ kind: "deleteTerm", member: profile, termId: t.id })}>Delete subscription</button>
                     )}
                   </div>
                 ))}
@@ -1434,29 +1425,6 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
             </form>
           )}
           {panel.kind === "deletePayment" && profile && (!selectedPayment || !paymentTerm) && <p>This payment record is no longer available. Return to the member page and refresh.</p>}
-          {panel.kind === "deleteTerm" && profile && paymentTerm && role === "owner" && (
-            <form onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              void save<{ deleted: boolean }>({
-                action: "deleteTerm", member: profile.id, termId: paymentTerm.id,
-                confirmPlan: paymentTerm.plan, confirmStart: paymentTerm.start,
-                confirmText: form.get("confirmText"),
-              }, () => {
-                setPanel({ kind: "profile", member: profile });
-                setMessage("Subscription deleted. K30 access will update on the next successful bridge sync.");
-              });
-            }}>
-              <p>Delete {profile.name}’s {planName(paymentTerm.plan)} subscription from {dateLabel(paymentTerm.start)} to {dateLabel(shiftDay(paymentTerm.end, -1))}?</p>
-              <p>This removes the subscription and may block door access on the next successful K30 sync. Payment records must be removed first.</p>
-              <label>Type DELETE to confirm<input name="confirmText" required autoComplete="off" pattern="DELETE" /></label>
-              <div className="actions">
-                <button type="button" onClick={() => setPanel({ kind: "profile", member: profile })}>Cancel</button>
-                <button className="danger" disabled={busy}>Delete subscription</button>
-              </div>
-            </form>
-          )}
-          {panel.kind === "deleteTerm" && profile && !paymentTerm && <p>This subscription is no longer available. Return to the member page and refresh.</p>}
           {panel.kind === "payment" && profile && (
             <form
               onSubmit={(e) => {

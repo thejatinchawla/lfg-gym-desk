@@ -92,7 +92,7 @@ export async function POST(request: Request) {
     return error("Expected a form submission.");
   const db = getDb();
   const b = raw as Record<string, unknown>;
-  const paymentAction = b.action === "payment" || b.action === "deletePayment";
+  const paymentAction = b.action === "payment" || b.action === "deletePayment" || b.action === "markFullyPaid";
   if (
     (actor.role === "front_desk" && paymentAction) ||
     (actor.role === "finance" && !paymentAction)
@@ -215,19 +215,35 @@ export async function POST(request: Request) {
     `).bind(b.paymentId, b.confirmAmountPaise, b.confirmPaidOn, id).first();
     return deleted ? reply({ deleted: true }) : error("Payment changed or was already removed. Refresh the member page.", 409);
   }
-  if (b.action === "deleteTerm") {
-    if (actor.role !== "owner") return error("Only the owner can delete subscriptions.", 403);
+  if (b.action === "markFullyPaid") {
     if (
-      b.confirmText !== "DELETE" ||
       typeof b.termId !== "string" || !/^[a-f0-9-]{36}$/i.test(b.termId) ||
-      typeof b.confirmPlan !== "string" || typeof b.confirmStart !== "string"
-    ) return error("Confirm the subscription details.");
-    const deleted = await db.prepare(`
-      DELETE FROM terms WHERE id=? AND member=? AND plan=? AND start=?
-        AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.termId=terms.id)
-      RETURNING id
-    `).bind(b.termId, id, b.confirmPlan, b.confirmStart).first();
-    return deleted ? reply({ deleted: true }) : error("Delete this subscription's payment records first, or refresh the member page.", 409);
+      typeof b.key !== "string" || !/^[a-f0-9-]{36}$/i.test(b.key)
+    ) return error("Choose a valid subscription.");
+    const now = new Date();
+    const price = planPriceSql("t.plan");
+    const paid = "COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0)";
+    await db.prepare(`
+      INSERT INTO payments (id,termId,amountPaise,method,paidOn,recordedBy,recordedAt)
+      SELECT ?,t.id,${price}-${paid},?,?,?,?
+      FROM terms t JOIN members m ON m.id=t.member
+      WHERE t.id=? AND t.member=? AND m.role='member' AND m.archivedAt IS NULL
+        AND t.plan IN (${plans.map((plan) => `'${plan.id}'`).join(",")})
+        AND ${price}>${paid}
+      ON CONFLICT(id) DO NOTHING
+    `).bind(b.key, "Fully paid (method not recorded)", gymDay(now), actor.user.userId, now.toISOString(), b.termId, id).run();
+    const recorded = await db.prepare(`
+      SELECT p.id,p.amountPaise FROM payments p JOIN terms t ON t.id=p.termId
+      WHERE p.id=? AND t.member=?
+    `).bind(b.key, id).first<{ id: string; amountPaise: number }>();
+    if (recorded) return reply({ paid: true, amountPaise: recorded.amountPaise });
+    const alreadyPaid = await db.prepare(`
+      SELECT 1 FROM terms t JOIN members m ON m.id=t.member
+      WHERE t.id=? AND t.member=? AND m.role='member' AND ${price}<=${paid}
+    `).bind(b.termId, id).first();
+    return alreadyPaid
+      ? reply({ paid: true, amountPaise: 0, alreadyPaid: true })
+      : error("The subscription is unavailable. Refresh the member page.", 409);
   }
   if (b.action === "startNow" && typeof b.termId === "string") {
     const today = gymDay();
