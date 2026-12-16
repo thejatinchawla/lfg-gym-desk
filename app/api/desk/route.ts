@@ -36,6 +36,10 @@ export async function GET() {
   ]);
   const deviceSync: Record<number, DeviceSync> = {};
   const memberRows = members.results as Member[];
+  const settled = await db.prepare(`
+    SELECT t.id FROM terms t WHERE
+      COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0) >= ${planPriceSql("t.plan")}
+  `).all<{ id: string }>();
   if (process.env.K30_DEVICE_SERIAL && process.env.K30_BRIDGE_TOKEN) {
     const receipts = await db.prepare(
       "SELECT readerId, revision, outcome, at FROM k30_receipts WHERE serial=? ORDER BY at DESC",
@@ -68,6 +72,7 @@ export async function GET() {
     terms: terms.results,
     entries: entries.results,
     payments: payments.results,
+    paidTermIds: settled.results.map((row) => row.id),
     deviceSync,
     today: gymDay(),
   });

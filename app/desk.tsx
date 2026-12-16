@@ -38,6 +38,7 @@ import {
   planPricePaise,
   shiftDay,
   termPaid,
+  termSettled,
   type Desk,
   type Entry,
   type Member,
@@ -84,6 +85,8 @@ function Badge({ value }: { value: string }) {
         "badge " +
         (["Active", "Free access", "Granted"].includes(value)
           ? "green"
+          : value === "Payment pending"
+            ? "amber"
           : value === "Scheduled"
             ? "blue"
             : "neutral")
@@ -288,7 +291,14 @@ export default function DeskApp({ role }: { role: Role }) {
     terms = desk?.terms || [],
     events = desk?.entries || [];
   const payments = desk?.payments ?? [];
-  const status = (m: Member) => membership(m, terms, payments, today);
+  const paidTermIds = desk?.paidTermIds ?? [];
+  const status = (m: Member) => membership(m, terms, payments, today, paidTermIds);
+  const pendingTerms = (m: Member) =>
+    m.archivedAt || feeExempt(m.role) ? [] : terms.filter((t) => t.member === m.id && !termSettled(t, payments, paidTermIds));
+  const outstanding = terms.filter((t) => {
+    const member = members.find((m) => m.id === t.member);
+    return member && !member.archivedAt && !feeExempt(member.role) && !termSettled(t, payments, paidTermIds);
+  });
   const currentMembers = members.filter((m) => !m.archivedAt);
   const archivedCount = members.length - currentMembers.length;
   const visits = events.filter(
@@ -314,7 +324,7 @@ export default function DeskApp({ role }: { role: Role }) {
     ? Math.max(0, planPricePaise(paymentPlanId) - paidPaise(panel.termId, payments))
     : null;
   const resumeMessage = (member: Member) => {
-    const next = membership({ ...member, paused: 0 }, terms, payments, today);
+    const next = membership({ ...member, paused: 0 }, terms, payments, today, paidTermIds);
     if (next === "Payment due") return "Member resumed. Access stays blocked until the full plan fee is recorded.";
     if (next === "Scheduled") return "Member resumed. Access starts when the paid subscription begins.";
     if (next !== "Active" && next !== "Free access") return "Member resumed. An active paid subscription is required for access.";
@@ -364,7 +374,7 @@ export default function DeskApp({ role }: { role: Role }) {
   );
   function memberList(subscription: boolean) {
     const filtered = members.filter(
-      (m) => matches(m) && (filter ? status(m) === filter : !m.archivedAt),
+      (m) => matches(m) && (filter === "Payment pending" ? pendingTerms(m).length > 0 : filter ? status(m) === filter : !m.archivedAt),
     );
     return (
       <section className="card">
@@ -387,6 +397,7 @@ export default function DeskApp({ role }: { role: Role }) {
             {[
               "Active",
               "Payment due",
+              "Payment pending",
               "Free access",
               "Expired",
               "Paused",
@@ -412,6 +423,7 @@ export default function DeskApp({ role }: { role: Role }) {
               <tbody>
                 {filtered.map((m) => {
                   const latest = terms.find((t) => t.member === m.id);
+                  const pendingTerm = pendingTerms(m).at(-1);
                   return (
                     <tr key={m.id}>
                       <td>
@@ -443,19 +455,23 @@ export default function DeskApp({ role }: { role: Role }) {
                         )}
                       </td>
                       <td>
-                        <Badge value={status(m)} />
+                        <Badge value={status(m) === "Payment due" ? "Payment pending" : status(m)} />
+                        {pendingTerm && status(m) !== "Payment due" && <> <Badge value="Payment pending" /></>}
                       </td>
                       <td>
                         {navAction(
-                          subscription && !m.archivedAt && !feeExempt(m.role)
+                          pendingTerm && canRecordPayments
+                            ? "Record payment"
+                            : subscription && !m.archivedAt && !feeExempt(m.role)
                             ? latest
                               ? "Renew"
                               : "Add plan"
                             : "View",
                           () =>
                             open({
-                              kind: subscription && !m.archivedAt && !feeExempt(m.role) ? "term" : "profile",
+                              kind: pendingTerm && canRecordPayments ? "payment" : subscription && !m.archivedAt && !feeExempt(m.role) ? "term" : "profile",
                               member: m,
+                              termId: pendingTerm?.id,
                             }),
                         )}
                       </td>
@@ -701,6 +717,27 @@ export default function DeskApp({ role }: { role: Role }) {
               {tab === "Members" && memberList(false)}
               {tab === "Subscriptions" && memberList(true)}
               {tab === "Finance" && (
+                <>
+                <section className="card">
+                  <div className="row pad">
+                    <h2>Payment pending</h2>
+                    <strong>{outstanding.length} subscription{outstanding.length === 1 ? "" : "s"}</strong>
+                  </div>
+                  {outstanding.length ? (
+                    <div className="scroll"><table>
+                      <thead><tr><th>Member</th><th>Plan</th><th>Balance due</th><th>Action</th></tr></thead>
+                      <tbody>{outstanding.map((term) => {
+                        const member = members.find((m) => m.id === term.member)!;
+                        return <tr key={term.id}>
+                          <td>{member.name}<small>{memberCode(member.id)}</small></td>
+                          <td>{planName(term.plan)}<small>Starts {dateLabel(term.start)}</small></td>
+                          <td>{rupees(Math.max(0, planPricePaise(term.plan) - paidPaise(term.id, payments)) / 100)}</td>
+                          <td>{canRecordPayments && navAction("Record payment", () => open({ kind: "payment", member, termId: term.id }))}</td>
+                        </tr>;
+                      })}</tbody>
+                    </table></div>
+                  ) : <Empty title="No payments pending">All recorded subscriptions are paid in full.</Empty>}
+                </section>
                 <section className="card">
                   <div className="row pad">
                     <h2>Membership payments</h2>
@@ -764,6 +801,7 @@ export default function DeskApp({ role }: { role: Role }) {
                     </Empty>
                   )}
                 </section>
+                </>
               )}
               {tab === "Attendance" && (
                 <section className="card">
@@ -1018,7 +1056,8 @@ export default function DeskApp({ role }: { role: Role }) {
             <>
               <div className="row detail">
                 <span className="mono">{memberCode(profile.id)}</span>
-                <Badge value={status(profile)} />
+                <Badge value={status(profile) === "Payment due" ? "Payment pending" : status(profile)} />
+                {pendingTerms(profile).length > 0 && status(profile) !== "Payment due" && <Badge value="Payment pending" />}
               </div>
               <p>
                 Reader ID <b>{profile.id}</b>
@@ -1366,9 +1405,13 @@ export default function DeskApp({ role }: { role: Role }) {
                   ))}
                 </select>
               </label>
-              <button className="primary" disabled={busy}>
-                Save payment
-              </button>
+              <div className="actions">
+                <button className="primary" disabled={busy}>Save payment</button>
+                {panel.onboarding && <button type="button" disabled={busy} onClick={() => {
+                  setPanel({ kind: "profile", member: profile });
+                  setMessage("Member added with payment pending. Record the fee from their profile or Finance when it is received.");
+                }}>Pay later</button>}
+              </div>
             </form>
           )}
           {panel.kind === "manual" && (

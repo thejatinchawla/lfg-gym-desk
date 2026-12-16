@@ -80,6 +80,7 @@ export type Desk = {
   terms: Term[];
   entries: Entry[];
   payments: Payment[];
+  paidTermIds: string[];
   deviceSync: Record<number, DeviceSync>;
   today: string;
 };
@@ -90,6 +91,8 @@ export const paidPaise = (termId: string, payments: Payment[]) =>
     .reduce((total, payment) => total + payment.amountPaise, 0);
 export const termPaid = (term: Term, payments: Payment[]) =>
   paidPaise(term.id, payments) >= planPricePaise(term.plan);
+export const termSettled = (term: Term, payments: Payment[], paidTermIds: string[]) =>
+  paidTermIds.includes(term.id) || termPaid(term, payments);
 // Plan IDs and prices are static application constants, not request data.
 export const planPriceSql = (column: string) =>
   `CASE ${column} ${plans.map((plan) => `WHEN '${plan.id}' THEN ${plan.price * 100}`).join(" ")} ELSE 9223372036854775807 END`;
@@ -117,13 +120,13 @@ export function endOfTerm(start: string, months: number) {
   target.setUTCDate(Math.min(date.getUTCDate(), last + 1));
   return target.toISOString().slice(0, 10);
 }
-export function membership(member: Member, terms: Term[], payments: Payment[], day: string) {
+export function membership(member: Member, terms: Term[], payments: Payment[], day: string, paidTermIds: string[] = []) {
   if (member.archivedAt) return "Archived";
   if (member.paused) return "Paused";
   if (feeExempt(member.role)) return "Free access";
   const own = terms.filter((t) => t.member === member.id);
   const active = own.filter((t) => t.start <= day && day < t.end);
-  if (active.some((term) => termPaid(term, payments))) return "Active";
+  if (active.some((term) => termSettled(term, payments, paidTermIds))) return "Active";
   if (active.length) return "Payment due";
   if (own.some((t) => t.start > day)) return "Scheduled";
   return own.length ? "Expired" : "No subscription";
