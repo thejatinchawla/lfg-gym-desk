@@ -16,6 +16,9 @@ const columnNames: Record<string, string> = {
   paidpaise: "paidPaise",
   agreedpricepaise: "agreedPricePaise",
   listpricepaise: "listPricePaise",
+  photoupdatedat: "photoUpdatedAt",
+  imagebase64: "imageBase64",
+  updatedat: "updatedAt",
 };
 
 function convertRow(row: Record<string, unknown>) {

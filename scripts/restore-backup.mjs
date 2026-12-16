@@ -15,7 +15,14 @@ if (!source || !target)
   );
 
 const snapshot = JSON.parse(readFileSync(source, "utf8"));
-const legacyTables = Object.fromEntries(Object.entries(backupTables).filter(([name]) => name !== "k30_pending_deletions"));
+const version5Terms = ["id", "member", "plan", "start", "end"];
+const version5Tables = Object.fromEntries(Object.entries(backupTables).filter(([name]) => name !== "member_photos"));
+version5Tables.terms = snapshot?.tables?.terms?.[0] && Object.hasOwn(snapshot.tables.terms[0], "listPricePaise")
+  ? backupTables.terms
+  : snapshot?.tables?.terms?.[0] && Object.hasOwn(snapshot.tables.terms[0], "agreedPricePaise")
+    ? [...version5Terms, "agreedPricePaise"]
+    : version5Terms;
+const legacyTables = Object.fromEntries(Object.entries(version5Tables).filter(([name]) => name !== "k30_pending_deletions"));
 const withoutFingerprint = backupTables.members.filter((column) =>
   !["fingerprintEnrolled", "fingerprintCheckedAt"].includes(column),
 );
@@ -25,10 +32,11 @@ const columnsByTable = snapshot?.version === 1
     ? { ...legacyTables, members: withoutFingerprint.filter((column) => column !== "archivedAt") }
     : snapshot?.version === 3
       ? { ...legacyTables, members: withoutFingerprint }
-      : snapshot?.version === 4 ? legacyTables : backupTables;
+      : snapshot?.version === 4 ? legacyTables
+      : snapshot?.version === 5 ? version5Tables : backupTables;
 if (
   snapshot?.format !== "lfg-gym-desk" ||
-  ![1, 2, 3, 4, backupVersion].includes(snapshot.version) ||
+  ![1, 2, 3, 4, 5, backupVersion].includes(snapshot.version) ||
   !Number.isFinite(Date.parse(snapshot.exportedAt)) ||
   !snapshot.tables ||
   Object.keys(snapshot.tables).length !== Object.keys(columnsByTable).length

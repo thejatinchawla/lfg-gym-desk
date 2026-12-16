@@ -29,6 +29,7 @@ export type Member = {
   archivedAt: string | null;
   fingerprintEnrolled: number;
   fingerprintCheckedAt: string | null;
+  photoUpdatedAt: string | null;
 };
 export const memberRoles = ["member", "owner", "trainer", "employee"] as const;
 export type MemberRole = (typeof memberRoles)[number];

@@ -1,5 +1,6 @@
 "use client";
 import StaffPanel from "./staff-panel";
+import { MemberPhotoCapture, MemberPortrait, uploadMemberPhoto } from "./member-photo";
 import { browserAuth } from "../lib/supabase-browser";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -207,6 +208,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     [busy, setBusy] = useState(false);
   const [readerId, setReaderId] = useState(""),
     [last, setLast] = useState<Entry | null>(null);
+  const [newMemberPhoto, setNewMemberPhoto] = useState<File | null>(null);
   const [attendanceSource, setAttendanceSource] = useState("manual");
   const [termStart, setTermStart] = useState(""),
     [plan, setPlan] = useState(plans[0].id),
@@ -269,7 +271,10 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     }
     setMessage("");
     setFailure("");
-    if (next.kind === "create") setNewRole("member");
+    if (next.kind === "create") {
+      setNewRole("member");
+      setNewMemberPhoto(null);
+    }
     if (next.kind === "term" && desk) {
       const end = desk.terms
         .filter((t) => t.member === next.member?.id)
@@ -283,7 +288,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   }
   async function save<T>(
     body: Record<string, unknown>,
-    done: (result: T) => void,
+    done: (result: T) => void | Promise<void>,
   ) {
     if (pending.current) return;
     pending.current = true;
@@ -298,7 +303,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
         ...body,
         key: retryKey.current.key,
       });
-      done(result);
+      await done(result);
       retryKey.current = null;
       await load();
     } catch (e) {
@@ -461,15 +466,11 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   const pendingTerm = pendingTerms(m).at(-1);
                   return (
                     <tr key={m.id}>
-                      <td>
-                        <button
-                          className="plain"
-                          onClick={() => open({ kind: "profile", member: m })}
-                        >
-                          {m.name}
-                        </button>
-                        <small>{memberCode(m.id)} · {memberRoleLabels[m.role]}</small>
-                      </td>
+                      <td><div className="member-list-identity">
+                        <MemberPortrait key={m.photoUpdatedAt ?? "none"} member={m} small />
+                        <span><button className="plain" onClick={() => open({ kind: "profile", member: m })}>{m.name}</button>
+                        <small>{memberCode(m.id)} · {memberRoleLabels[m.role]}</small></span>
+                      </div></td>
                       <td>
                         {subscription ? (
                           feeExempt(m.role) ? (
@@ -1025,7 +1026,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     memberRole: role === "owner" ? f.get("memberRole") : profile?.role ?? "member",
                     member: profile?.id,
                   },
-                  (r: { id: number }) => {
+                  async (r: { id: number }) => {
                     const memberRole = (role === "owner" ? String(f.get("memberRole")) : profile?.role ?? "member") as MemberRole;
                     const savedMember: Member = {
                       id: r.id,
@@ -1036,8 +1037,17 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       archivedAt: null,
                       fingerprintEnrolled: profile?.fingerprintEnrolled || 0,
                       fingerprintCheckedAt: profile?.fingerprintCheckedAt || null,
+                      photoUpdatedAt: profile?.photoUpdatedAt || null,
                     };
                     if (panel.kind === "create") {
+                      if (newMemberPhoto) {
+                        try {
+                          savedMember.photoUpdatedAt = await uploadMemberPhoto(savedMember.id, newMemberPhoto);
+                        } catch (cause) {
+                          throw new Error(`Member saved, but the photo failed: ${cause instanceof Error ? cause.message : "try again"}. Select Save member again to retry.`);
+                        }
+                      }
+                      setNewMemberPhoto(null);
                       router.push(`/members/${savedMember.id}?setup=${feeExempt(memberRole) ? "enroll" : "term"}`);
                     } else {
                       setPanel({ kind: "profile", member: savedMember });
@@ -1067,6 +1077,11 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   defaultValue={profile?.phone}
                 />
               </label>
+              {panel.kind === "create" && <label>
+                Client photo (optional)
+                <input type="file" accept="image/*" capture="environment" onChange={(event) => setNewMemberPhoto(event.target.files?.[0] ?? null)} />
+                <small>On mobile, tap to use the camera. The photo appears on the member page after saving.</small>
+              </label>}
               <label>
                 Access role
                 <select
@@ -1092,7 +1107,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
           {panel.kind === "profile" && profile && (
             <>
               <section className="member-hero">
-                <div className="member-avatar" aria-hidden="true">{profile.name.trim().split(/\s+/).map((word) => word[0]).slice(0, 2).join("").toUpperCase()}</div>
+                <MemberPortrait key={profile.photoUpdatedAt ?? "none"} member={profile} />
                 <div className="member-hero-details">
               <div className="row detail">
                 <span className="mono">{memberCode(profile.id)}</span>
@@ -1104,6 +1119,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 {" · " + memberRoleLabels[profile.role]}
                 {profile.phone && " · " + profile.phone}
               </p>
+              {canManageMembers && !profile.archivedAt && <MemberPhotoCapture member={profile} onSaved={load} />}
                 </div>
               </section>
               <div className="member-grid">

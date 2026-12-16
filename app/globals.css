@@ -658,7 +658,16 @@ dialog form > .primary:last-child {
   font-size: 24px;
   font-weight: 800;
   letter-spacing: .02em;
+  overflow: hidden;
 }
+.member-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.member-avatar-small { width: 38px; height: 38px; border-radius: 10px; background: #f4e7e3; color: #a93427; font-size: 13px; }
+.member-list-identity { display: flex; align-items: center; gap: 12px; }
+.member-list-identity .plain { padding: 0; text-align: left; }
+.member-photo-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.member-photo-controls button { padding: 7px 10px; background: #ffffff1c; border-color: #ffffff55; color: white; font-size: 12px; }
+.member-photo-controls .photo-error { flex-basis: 100%; color: #ffd1c8; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .member-hero-details { display: grid; gap: 10px; min-width: 0; }
 .member-hero .detail { justify-content: flex-start; flex-wrap: wrap; margin: 0; }
 .member-hero .mono { font-size: 15px; color: #e0e8e3; margin-right: 6px; }

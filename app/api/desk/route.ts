@@ -19,8 +19,8 @@ export async function GET() {
   const [members, terms, entries, payments] = await db.batch([
     db.prepare(
       actor.role === "finance"
-        ? "SELECT id,name,'' AS phone,role,paused,archivedAt,fingerprintEnrolled,fingerprintCheckedAt FROM members ORDER BY lower(name)"
-        : "SELECT id,name,phone,role,paused,archivedAt,fingerprintEnrolled,fingerprintCheckedAt FROM members ORDER BY lower(name)",
+        ? "SELECT m.id,m.name,'' AS phone,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,NULL AS photoUpdatedAt FROM members m ORDER BY lower(m.name)"
+        : "SELECT m.id,m.name,m.phone,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,(SELECT updatedAt FROM member_photos WHERE member=m.id) AS photoUpdatedAt FROM members m ORDER BY lower(m.name)",
     ),
     db.prepare("SELECT * FROM terms ORDER BY start DESC, id"),
     db.prepare(
@@ -193,6 +193,7 @@ export async function POST(request: Request) {
     await db.batch([
       db.prepare("INSERT INTO k30_pending_deletions(readerId,requestedAt) VALUES (?,?) ON CONFLICT DO NOTHING").bind(id, new Date().toISOString()),
       db.prepare("DELETE FROM payments WHERE termId IN (SELECT id FROM terms WHERE member=?)").bind(id),
+      db.prepare("DELETE FROM member_photos WHERE member=?").bind(id),
       db.prepare("DELETE FROM terms WHERE member=?").bind(id),
       db.prepare("DELETE FROM entries WHERE readerId=?").bind(id),
       db.prepare("DELETE FROM k30_receipts WHERE readerId=?").bind(id),
