@@ -2,6 +2,7 @@ import { getDeskActor } from "../../staff-auth";
 import { gymDay, plans, endOfTerm, paymentMethods, memberRoles, memberCode, newTermPricePaise, termListPriceSql, termPriceSql, type DeviceSync, type Member } from "../../../lib/gym";
 import { permissions } from "../../../lib/k30";
 import { getDb } from "../../../db/gateway";
+import { sendWelcomeIfEligible } from "../../../lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 const reply = (body: unknown, status = 200) =>
@@ -19,8 +20,8 @@ export async function GET() {
   const [members, terms, entries, payments] = await db.batch([
     db.prepare(
       actor.role === "finance"
-        ? "SELECT m.id,m.name,'' AS phone,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,NULL AS photoUpdatedAt FROM members m ORDER BY lower(m.name)"
-        : "SELECT m.id,m.name,m.phone,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,(SELECT updatedAt FROM member_photos WHERE member=m.id) AS photoUpdatedAt FROM members m ORDER BY lower(m.name)",
+        ? "SELECT m.id,m.name,'' AS phone,0 AS whatsappOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,NULL AS photoUpdatedAt FROM members m ORDER BY lower(m.name)"
+        : "SELECT m.id,m.name,m.phone,m.whatsappOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,(SELECT updatedAt FROM member_photos WHERE member=m.id) AS photoUpdatedAt FROM members m ORDER BY lower(m.name)",
     ),
     db.prepare("SELECT * FROM terms ORDER BY start DESC, id"),
     db.prepare(
@@ -108,6 +109,7 @@ export async function POST(request: Request) {
   if (b.action === "create" || b.action === "edit") {
     const name = typeof b.name === "string" ? b.name.trim() : "";
     const phone = typeof b.phone === "string" ? b.phone.trim() : "";
+    const whatsappOptIn = b.whatsappOptIn === true;
     const memberRole = b.memberRole;
     if (
       !name ||
@@ -118,6 +120,8 @@ export async function POST(request: Request) {
       return error(
         "Enter a member name and a valid phone number, or leave phone blank.",
       );
+    if (whatsappOptIn && !/^(?:\+?91[ -]?)?[6-9]\d{9}$/.test(phone.replace(/[() -]/g, "")))
+      return error("Enter a 10-digit Indian mobile number to enable WhatsApp welcomes.");
     if (!memberRoles.some((role) => role === memberRole))
       return error("Choose a valid access role.");
     if (actor.role !== "owner") {
@@ -149,8 +153,8 @@ export async function POST(request: Request) {
         if (readerId > 2147483647) return error("No reader IDs are available.", 409);
         const pendingDeletion = await db.prepare("SELECT 1 FROM k30_pending_deletions WHERE readerId=?").bind(readerId).first();
         if (pendingDeletion) return error(`${memberCode(readerId)} is still being removed from the K30. Try again after the next bridge sync.`, 409);
-        await db.prepare("INSERT INTO members (id,name,phone,role,createKey) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING")
-          .bind(readerId, name, phone, memberRole, b.key).run();
+        await db.prepare("INSERT INTO members (id,name,phone,whatsappOptIn,role,createKey) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING")
+          .bind(readerId, name, phone, Number(whatsappOptIn), memberRole, b.key).run();
         const created = await db.prepare("SELECT id FROM members WHERE createKey=?").bind(b.key).first<{ id: number }>();
         if (created) return reply(created);
       }
@@ -159,12 +163,12 @@ export async function POST(request: Request) {
     const row = await db
       .prepare(
         actor.role === "owner"
-          ? "UPDATE members SET name=?, phone=?, role=? WHERE id=? AND archivedAt IS NULL RETURNING id"
-          : "UPDATE members SET name=?, phone=? WHERE id=? AND role=? AND archivedAt IS NULL RETURNING id",
+          ? "UPDATE members SET name=?, phone=?, whatsappOptIn=?, role=? WHERE id=? AND archivedAt IS NULL RETURNING id"
+          : "UPDATE members SET name=?, phone=?, whatsappOptIn=? WHERE id=? AND role=? AND archivedAt IS NULL RETURNING id",
       )
       .bind(...(actor.role === "owner"
-        ? [name, phone, memberRole, id]
-        : [name, phone, id, memberRole]))
+        ? [name, phone, Number(whatsappOptIn), memberRole, id]
+        : [name, phone, Number(whatsappOptIn), id, memberRole]))
       .first();
     return row ? reply(row) : error("Member not found.", 404);
   }
@@ -229,7 +233,10 @@ export async function POST(request: Request) {
         AND ${paid}>0 AND ${paid}<${termListPriceSql("t")}
       RETURNING t.agreedPricePaise
     `).bind(b.termId, id).first<{ agreedPricePaise: number }>();
-    if (updated) return reply({ paid: true, agreedPricePaise: updated.agreedPricePaise });
+    if (updated) {
+      const welcome = await sendWelcomeIfEligible(db, id, b.termId);
+      return reply({ paid: true, agreedPricePaise: updated.agreedPricePaise, welcome });
+    }
     const alreadyPaid = await db.prepare(`
       SELECT t.agreedPricePaise FROM terms t JOIN members m ON m.id=t.member
       WHERE t.id=? AND t.member=? AND m.role='member' AND ${termPriceSql("t")}<=${paid}
@@ -328,7 +335,7 @@ export async function POST(request: Request) {
       .bind(b.key, b.termId, id, paise, method, paidOn)
       .first();
     return payment
-      ? reply(payment)
+      ? reply({ ...payment, welcome: await sendWelcomeIfEligible(db, id, b.termId) })
       : error("Payment exceeds the remaining agreed balance, or the subscription is unavailable.", 409);
   }
   if (b.action === "term") {

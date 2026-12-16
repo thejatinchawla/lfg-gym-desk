@@ -17,6 +17,12 @@ An internal front desk for Lucky’s Fitness Gym in Boisar. The Vercel app uses 
 
 New subscriptions use these prices (weights / weights + cardio): 1 month ₹1,000 / ₹1,200; 3 months ₹2,800 / ₹3,200; 6 months ₹4,000 / ₹4,500; 12 months ₹6,000 / ₹6,500. The 12-month weights + cardio plan is ₹6,000 for subscriptions sold through 31 December 2026 as the Christmas–New Year offer. The price is saved when the subscription is created, so existing balances and discounts do not change when prices change. Assigning a plan records access dates; payment of the full listed or agreed discounted price is required before a paying member receives access. Record fees from the member’s subscription history. The Finance tab shows recorded receipts. Only the software owner can assign or change a free access role. These member roles do not grant software sign-in permissions. Free access roles cannot receive new subscriptions or fee records; any earlier history remains visible. Pausing access blocks their K30 fingerprint on the next successful sync. The app stores no biometric templates.
 
+## WhatsApp welcome
+
+After applying `supabase/migrations/20261216030000_whatsapp_welcome.sql`, configure the private server variables `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_VERSION`, and `WHATSAPP_TEMPLATE_NAME`. Set `WHATSAPP_TEMPLATE_LANGUAGE` if the approved template does not use `en_US`. The template must have one body text parameter for the member's name. For example, submit this body for approval under the template name you configure: “Hi {{1}}, welcome to Lucky's Fitness Gym! Your membership is confirmed. We're excited to see you at the gym.”
+
+Staff must record the member's agreement to receive the WhatsApp welcome on the member form and enter a 10-digit Indian mobile number (with optional `+91`). Gym Desk sends the approved template once when the first subscription reaches the full listed or agreed price, including when a partial payment is completed later or the agreed discounted amount is marked fully paid. Renewals do not send another welcome. A WhatsApp API failure does not undo a saved payment; the payment screen reports the failure and the `whatsapp_welcomes` table stores it for investigation. The send is skipped until all server variables are configured.
+
 ## Local development
 
 Use Node 22.13 or newer and run the following in this directory.

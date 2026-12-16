@@ -18,6 +18,7 @@ const columnNames: Record<string, string> = {
   listpricepaise: "listPricePaise",
   photoupdatedat: "photoUpdatedAt",
   imagebase64: "imageBase64",
+  whatsappoptin: "whatsappOptIn",
   updatedat: "updatedAt",
 };
 

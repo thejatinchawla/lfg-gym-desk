@@ -1045,6 +1045,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     action: panel.kind,
                     name: f.get("name"),
                     phone: f.get("phone"),
+                    whatsappOptIn: f.get("whatsappOptIn") === "on",
                     memberRole: role === "owner" ? f.get("memberRole") : profile?.role ?? "member",
                     member: profile?.id,
                   },
@@ -1054,6 +1055,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       id: r.id,
                       name: String(f.get("name")),
                       phone: String(f.get("phone")),
+                      whatsappOptIn: f.get("whatsappOptIn") === "on" ? 1 : 0,
                       role: memberRole,
                       paused: profile?.paused || 0,
                       archivedAt: null,
@@ -1098,6 +1100,10 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   maxLength={24}
                   defaultValue={profile?.phone}
                 />
+              </label>
+              <label className="checkbox-label">
+                <input type="checkbox" name="whatsappOptIn" defaultChecked={Boolean(profile?.whatsappOptIn)} />
+                Member agrees to receive a WhatsApp welcome after the first subscription is fully paid
               </label>
               {panel.kind === "create" && <label>
                 Client photo (optional)
@@ -1289,11 +1295,11 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                         {!profile.archivedAt && !feeExempt(profile.role) && !termPaid(t, payments) && (
                           <div className="subscription-payment-actions">
                             <button className="plain" onClick={() => open({ kind: "payment", member: profile, termId: t.id })}>Record payment</button>
-                            <button className="primary" disabled={busy || paidPaise(t.id, payments) === 0} onClick={() => void save<{ paid: boolean; agreedPricePaise?: number; alreadyPaid?: boolean }>(
+                            <button className="primary" disabled={busy || paidPaise(t.id, payments) === 0} onClick={() => void save<{ paid: boolean; agreedPricePaise?: number; alreadyPaid?: boolean; welcome?: string }>(
                               { action: "markFullyPaid", member: profile.id, termId: t.id },
                               (result) => setMessage(result.alreadyPaid
                                 ? "This subscription is already fully paid. The member page has been refreshed."
-                                : `Agreed price set to ${rupees((result.agreedPricePaise ?? 0) / 100)} using payments already recorded. No new payment was added. K30 access updates on the next successful sync.`),
+                                : `Agreed price set to ${rupees((result.agreedPricePaise ?? 0) / 100)} using payments already recorded. No new payment was added. K30 access updates on the next successful sync.${result.welcome === "sent" ? " WhatsApp welcome sent." : result.welcome === "failed" ? " WhatsApp welcome could not be sent." : result.welcome === "unconfigured" ? " WhatsApp welcome is not configured." : ""}`),
                             )}>Fully paid</button>
                             <small>After recording the discounted amount, choose Fully paid to accept it as the agreed price. No extra payment is added.</small>
                           </div>
@@ -1482,9 +1488,9 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     paidOn: form.get("paidOn"),
                     method: form.get("method"),
                   },
-                  () => {
+                  (result: { welcome?: string }) => {
                     setMessage(fullyPaid
-                      ? "Full payment recorded. Eligible fingerprint access updates on the next K30 sync."
+                      ? `Full payment recorded. Eligible fingerprint access updates on the next K30 sync.${result.welcome === "sent" ? " WhatsApp welcome sent." : result.welcome === "failed" ? " WhatsApp welcome could not be sent." : result.welcome === "unconfigured" ? " WhatsApp welcome is not configured." : ""}`
                       : "Partial payment recorded. Access stays blocked until the agreed price is fully paid.");
                     setPanel(fullyPaid && panel.onboarding && !profile.fingerprintEnrolled
                       ? { kind: "enroll", member: profile, onboarding: true }
