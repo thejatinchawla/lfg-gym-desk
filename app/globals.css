@@ -685,6 +685,20 @@ dialog form > .primary:last-child {
 .member-card .history strong { font-size: 16px; }
 .member-card .history small { margin-top: 7px; }
 .member-card .history button { margin-top: 10px; }
+.member-payments { display: grid; gap: 8px; margin-top: 18px; }
+.member-payment {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: #f7f8f6;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.member-payment strong { font-size: 14px; }
+.member-payment small { margin-top: 3px; }
+.danger-text { color: #a72626; }
 .danger {
   background: #a72626;
   border-color: #a72626;

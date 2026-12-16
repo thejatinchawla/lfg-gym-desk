@@ -92,9 +92,10 @@ export async function POST(request: Request) {
     return error("Expected a form submission.");
   const db = getDb();
   const b = raw as Record<string, unknown>;
+  const paymentAction = b.action === "payment" || b.action === "deletePayment";
   if (
-    (actor.role === "front_desk" && b.action === "payment") ||
-    (actor.role === "finance" && b.action !== "payment")
+    (actor.role === "front_desk" && paymentAction) ||
+    (actor.role === "finance" && !paymentAction)
   ) {
     return error("Your role cannot perform this action.", 403);
   }
@@ -200,6 +201,34 @@ export async function POST(request: Request) {
     return reply({ deleted: true });
   }
   if (b.action === "delete") return error("Only the owner can delete members.", 403);
+  if (b.action === "deletePayment") {
+    if (
+      b.confirmText !== "DELETE" ||
+      typeof b.paymentId !== "string" || !/^[a-f0-9-]{36}$/i.test(b.paymentId) ||
+      !Number.isSafeInteger(b.confirmAmountPaise) || Number(b.confirmAmountPaise) <= 0 ||
+      typeof b.confirmPaidOn !== "string" || !/^20\d\d-\d\d-\d\d$/.test(b.confirmPaidOn)
+    ) return error("Confirm the payment amount and date.");
+    const deleted = await db.prepare(`
+      DELETE FROM payments WHERE id=? AND amountPaise=? AND paidOn=?
+        AND EXISTS (SELECT 1 FROM terms t WHERE t.id=payments.termId AND t.member=?)
+      RETURNING id
+    `).bind(b.paymentId, b.confirmAmountPaise, b.confirmPaidOn, id).first();
+    return deleted ? reply({ deleted: true }) : error("Payment changed or was already removed. Refresh the member page.", 409);
+  }
+  if (b.action === "deleteTerm") {
+    if (actor.role !== "owner") return error("Only the owner can delete subscriptions.", 403);
+    if (
+      b.confirmText !== "DELETE" ||
+      typeof b.termId !== "string" || !/^[a-f0-9-]{36}$/i.test(b.termId) ||
+      typeof b.confirmPlan !== "string" || typeof b.confirmStart !== "string"
+    ) return error("Confirm the subscription details.");
+    const deleted = await db.prepare(`
+      DELETE FROM terms WHERE id=? AND member=? AND plan=? AND start=?
+        AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.termId=terms.id)
+      RETURNING id
+    `).bind(b.termId, id, b.confirmPlan, b.confirmStart).first();
+    return deleted ? reply({ deleted: true }) : error("Delete this subscription's payment records first, or refresh the member page.", 409);
+  }
   if (b.action === "startNow" && typeof b.termId === "string") {
     const today = gymDay();
     const row = await db
