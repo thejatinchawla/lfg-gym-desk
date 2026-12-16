@@ -46,6 +46,7 @@ export type Term = {
   plan: string;
   start: string;
   end: string;
+  agreedPricePaise: number | null;
 };
 export type Entry = {
   id: string;
@@ -86,16 +87,20 @@ export type Desk = {
 };
 export const planPricePaise = (planId: string) =>
   (plans.find((plan) => plan.id === planId)?.price ?? Infinity) * 100;
+export const termPricePaise = (term: Term) =>
+  term.agreedPricePaise ?? planPricePaise(term.plan);
 export const paidPaise = (termId: string, payments: Payment[]) =>
   payments.filter((payment) => payment.termId === termId)
     .reduce((total, payment) => total + payment.amountPaise, 0);
 export const termPaid = (term: Term, payments: Payment[]) =>
-  paidPaise(term.id, payments) >= planPricePaise(term.plan);
+  paidPaise(term.id, payments) >= termPricePaise(term);
 export const termSettled = (term: Term, payments: Payment[], paidTermIds: string[]) =>
   paidTermIds.includes(term.id) || termPaid(term, payments);
 // Plan IDs and prices are static application constants, not request data.
 export const planPriceSql = (column: string) =>
   `CASE ${column} ${plans.map((plan) => `WHEN '${plan.id}' THEN ${plan.price * 100}`).join(" ")} ELSE 9223372036854775807 END`;
+export const termPriceSql = (alias: string) =>
+  `COALESCE(${alias}.agreedPricePaise, ${planPriceSql(`${alias}.plan`)})`;
 export const gymDay = (now = new Date()) =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",

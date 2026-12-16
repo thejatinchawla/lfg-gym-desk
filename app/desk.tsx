@@ -38,6 +38,7 @@ import {
   planPricePaise,
   shiftDay,
   termPaid,
+  termPricePaise,
   termSettled,
   type Desk,
   type Entry,
@@ -348,7 +349,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   const selectedPayment = payments.find((payment) => payment.id === panel?.paymentId && payment.termId === panel?.termId);
   const paymentPlanId = paymentTerm?.plan ?? panel?.planId;
   const paymentBalancePaise = panel?.termId && paymentPlanId
-    ? Math.max(0, planPricePaise(paymentPlanId) - paidPaise(panel.termId, payments))
+    ? Math.max(0, (paymentTerm ? termPricePaise(paymentTerm) : planPricePaise(paymentPlanId)) - paidPaise(panel.termId, payments))
     : null;
   useEffect(() => {
     if (memberPageId && panel?.kind === "term" && !termStart && desk) {
@@ -358,7 +359,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   }, [memberPageId, panel?.kind, termStart, desk]);
   const resumeMessage = (member: Member) => {
     const next = membership({ ...member, paused: 0 }, terms, payments, today, paidTermIds);
-    if (next === "Payment due") return "Member resumed. Access stays blocked until the full plan fee is recorded.";
+    if (next === "Payment due") return "Member resumed. Access stays blocked until the listed or agreed price is paid.";
     if (next === "Scheduled") return "Member resumed. Access starts when the paid subscription begins.";
     if (next !== "Active" && next !== "Free access") return "Member resumed. An active paid subscription is required for access.";
     if (!member.fingerprintEnrolled) return "Member resumed. Enroll their fingerprint on the K30 before it can work.";
@@ -764,7 +765,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                         return <tr key={term.id}>
                           <td>{member.name}<small>{memberCode(member.id)}</small></td>
                           <td>{planName(term.plan)}<small>Starts {dateLabel(term.start)}</small></td>
-                          <td>{rupees(Math.max(0, planPricePaise(term.plan) - paidPaise(term.id, payments)) / 100)}</td>
+                          <td>{rupees(Math.max(0, termPricePaise(term) - paidPaise(term.id, payments)) / 100)}</td>
                           <td>{canRecordPayments && navAction("Record payment", () => open({ kind: "payment", member, termId: term.id }))}</td>
                         </tr>;
                       })}</tbody>
@@ -876,7 +877,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                         <span className="chip">Simulation</span>
                       </div>
                       <p>
-                        Check the app’s access rules with a numeric reader ID. This checks full payment,
+                        Check the app’s access rules with a numeric reader ID. This checks payment of the listed or agreed price,
                         pause status, and recorded fingerprint enrollment. It does not scan the K30 or unlock a door.
                         Granted results appear under simulated check-ins.
                       </p>
@@ -1190,7 +1191,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                         { action: "archive", member: profile.id, archived: !profile.archivedAt },
                         () => setMessage(
                           profile.archivedAt
-                            ? "Member restored. K30 access follows their role, full payment, fingerprint enrollment, and pause status on the next sync."
+                            ? "Member restored. K30 access follows their role, agreed payment, fingerprint enrollment, and pause status on the next sync."
                             : "Member archived. The K30 will remove their fingerprint on the next sync.",
                         ),
                       );
@@ -1232,7 +1233,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                             },
                             () =>
                               setMessage(
-                                "Subscription starts today. K30 access requires full payment, an enrolled fingerprint, and resumed access.",
+                                "Subscription starts today. K30 access requires payment of the listed or agreed price, an enrolled fingerprint, and resumed access.",
                               ),
                           )
                         }
@@ -1242,19 +1243,20 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     )}
                     {canRecordPayments && (
                       <>
-                        <small>{rupees(paidPaise(t.id, payments) / 100)} of {rupees(planPricePaise(t.plan) / 100)} recorded
-                          {!termPaid(t, payments) && ` · ${rupees(Math.max(0, planPricePaise(t.plan) - paidPaise(t.id, payments)) / 100)} due before access`}
+                        <small>{rupees(paidPaise(t.id, payments) / 100)} of {rupees(termPricePaise(t) / 100)} {t.agreedPricePaise === null ? "recorded" : "agreed price recorded"}
+                          {t.agreedPricePaise !== null && ` · ${rupees((planPricePaise(t.plan) - t.agreedPricePaise) / 100)} discount`}
+                          {!termPaid(t, payments) && ` · ${rupees(Math.max(0, termPricePaise(t) - paidPaise(t.id, payments)) / 100)} due before access`}
                         </small>
                         {!profile.archivedAt && !feeExempt(profile.role) && !termPaid(t, payments) && (
                           <div className="subscription-payment-actions">
                             <button className="plain" onClick={() => open({ kind: "payment", member: profile, termId: t.id })}>Record payment</button>
-                            <button className="primary" disabled={busy} onClick={() => void save<{ paid: boolean; amountPaise: number; alreadyPaid?: boolean }>(
+                            <button className="primary" disabled={busy || paidPaise(t.id, payments) === 0} onClick={() => void save<{ paid: boolean; agreedPricePaise?: number; alreadyPaid?: boolean }>(
                               { action: "markFullyPaid", member: profile.id, termId: t.id },
                               (result) => setMessage(result.alreadyPaid
                                 ? "This subscription is already fully paid. The member page has been refreshed."
-                                : `${rupees(result.amountPaise / 100)} recorded as fully paid today. Payment method was not recorded; K30 access updates on the next successful sync.`),
+                                : `Agreed price set to ${rupees((result.agreedPricePaise ?? 0) / 100)} using payments already recorded. No new payment was added. K30 access updates on the next successful sync.`),
                             )}>Fully paid</button>
-                            <small>Use Fully paid after receiving the remaining balance. The payment method will be left unspecified.</small>
+                            <small>After recording the discounted amount, choose Fully paid to accept it as the agreed price. No extra payment is added.</small>
                           </div>
                         )}
                         <div className="member-payments">
@@ -1289,7 +1291,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   },
                   (result: { id: string }) => {
                     setPanel({ kind: "payment", member: profile, termId: result.id, planId: plan, onboarding: panel.onboarding });
-                    setMessage("Subscription saved. Record the full plan fee to enable access.");
+                    setMessage("Subscription saved. Record the listed or agreed discounted price to enable access.");
                   },
                 );
               }}
@@ -1353,7 +1355,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   <p>Fingerprint enrollment confirmed by the K30.</p>
                   {status(profile) === "Scheduled" && <p>Access starts when the subscription begins.</p>}
                   {status(profile) === "Paused" && <p>Access remains paused.</p>}
-                  {status(profile) === "Payment due" && <p>Access stays blocked until the full plan fee is recorded.</p>}
+                  {status(profile) === "Payment due" && <p>Access stays blocked until the listed or agreed price is paid.</p>}
                 </div>
               ) : (
                 <div className="enrollment-wait" role="status">
@@ -1364,7 +1366,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       ? `On the K30, create user ID ${profile.id} and save the finger under that exact numeric ID. A finger saved under another ID will not count for this member.`
                       : "The K30 bridge checks the device about every 15 seconds. Keep it running while the member enrolls."}</small>
                     {status(profile) === "Scheduled" && <small>The fingerprint can be saved now; door access starts when the subscription begins.</small>}
-                    {status(profile) === "Payment due" && <small>Door access stays blocked until the full plan fee is recorded.</small>}
+                    {status(profile) === "Payment due" && <small>Door access stays blocked until the listed or agreed price is paid.</small>}
                   </div>
                 </div>
               )}
@@ -1444,7 +1446,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   () => {
                     setMessage(fullyPaid
                       ? "Full payment recorded. Eligible fingerprint access updates on the next K30 sync."
-                      : "Partial payment recorded. Access stays blocked until the full plan fee is paid.");
+                      : "Partial payment recorded. Access stays blocked until the agreed price is fully paid.");
                     setPanel(fullyPaid && panel.onboarding && !profile.fingerprintEnrolled
                       ? { kind: "enroll", member: profile, onboarding: true }
                       : { kind: "profile", member: profile });

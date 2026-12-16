@@ -1,5 +1,5 @@
 import { getDeskActor } from "../../staff-auth";
-import { gymDay, plans, endOfTerm, paymentMethods, memberRoles, memberCode, planPriceSql, type DeviceSync, type Member } from "../../../lib/gym";
+import { gymDay, plans, endOfTerm, paymentMethods, memberRoles, memberCode, planPriceSql, termPriceSql, type DeviceSync, type Member } from "../../../lib/gym";
 import { permissions } from "../../../lib/k30";
 import { getDb } from "../../../db/gateway";
 
@@ -38,7 +38,7 @@ export async function GET() {
   const memberRows = members.results as Member[];
   const settled = await db.prepare(`
     SELECT t.id FROM terms t WHERE
-      COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0) >= ${planPriceSql("t.plan")}
+      COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0) >= ${termPriceSql("t")}
   `).all<{ id: string }>();
   if (process.env.K30_DEVICE_SERIAL && process.env.K30_BRIDGE_TOKEN) {
     const receipts = await db.prepare(
@@ -217,33 +217,25 @@ export async function POST(request: Request) {
   }
   if (b.action === "markFullyPaid") {
     if (
-      typeof b.termId !== "string" || !/^[a-f0-9-]{36}$/i.test(b.termId) ||
-      typeof b.key !== "string" || !/^[a-f0-9-]{36}$/i.test(b.key)
+      typeof b.termId !== "string" || !/^[a-f0-9-]{36}$/i.test(b.termId)
     ) return error("Choose a valid subscription.");
-    const now = new Date();
-    const price = planPriceSql("t.plan");
     const paid = "COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0)";
-    await db.prepare(`
-      INSERT INTO payments (id,termId,amountPaise,method,paidOn,recordedBy,recordedAt)
-      SELECT ?,t.id,${price}-${paid},?,?,?,?
-      FROM terms t JOIN members m ON m.id=t.member
-      WHERE t.id=? AND t.member=? AND m.role='member' AND m.archivedAt IS NULL
-        AND t.plan IN (${plans.map((plan) => `'${plan.id}'`).join(",")})
-        AND ${price}>${paid}
-      ON CONFLICT(id) DO NOTHING
-    `).bind(b.key, "Fully paid (method not recorded)", gymDay(now), actor.user.userId, now.toISOString(), b.termId, id).run();
-    const recorded = await db.prepare(`
-      SELECT p.id,p.amountPaise FROM payments p JOIN terms t ON t.id=p.termId
-      WHERE p.id=? AND t.member=?
-    `).bind(b.key, id).first<{ id: string; amountPaise: number }>();
-    if (recorded) return reply({ paid: true, amountPaise: recorded.amountPaise });
+    const updated = await db.prepare(`
+      UPDATE terms t SET agreedPricePaise=${paid}
+      FROM members m
+      WHERE t.id=? AND t.member=? AND m.id=t.member AND m.role='member' AND m.archivedAt IS NULL
+        AND t.agreedPricePaise IS NULL
+        AND ${paid}>0 AND ${paid}<${planPriceSql("t.plan")}
+      RETURNING t.agreedPricePaise
+    `).bind(b.termId, id).first<{ agreedPricePaise: number }>();
+    if (updated) return reply({ paid: true, agreedPricePaise: updated.agreedPricePaise });
     const alreadyPaid = await db.prepare(`
-      SELECT 1 FROM terms t JOIN members m ON m.id=t.member
-      WHERE t.id=? AND t.member=? AND m.role='member' AND ${price}<=${paid}
+      SELECT t.agreedPricePaise FROM terms t JOIN members m ON m.id=t.member
+      WHERE t.id=? AND t.member=? AND m.role='member' AND ${termPriceSql("t")}<=${paid}
     `).bind(b.termId, id).first();
     return alreadyPaid
-      ? reply({ paid: true, amountPaise: 0, alreadyPaid: true })
-      : error("The subscription is unavailable. Refresh the member page.", 409);
+      ? reply({ paid: true, alreadyPaid: true })
+      : error("Record the agreed payment before marking this subscription fully paid, or refresh the member page.", 409);
   }
   if (b.action === "startNow" && typeof b.termId === "string") {
     const today = gymDay();
@@ -309,7 +301,7 @@ export async function POST(request: Request) {
       SELECT ?, t.id, ?, ?, ?, ?, ? FROM terms t
       JOIN members m ON m.id=t.member AND m.role='member' AND m.archivedAt IS NULL
       WHERE t.id=? AND t.member=?
-        AND ? <= ${planPriceSql("t.plan")} - COALESCE((SELECT SUM(existing.amountPaise) FROM payments existing WHERE existing.termId=t.id),0)
+        AND ? <= ${termPriceSql("t")} - COALESCE((SELECT SUM(existing.amountPaise) FROM payments existing WHERE existing.termId=t.id),0)
       ON CONFLICT(id) DO NOTHING
     `,
       )
@@ -336,7 +328,7 @@ export async function POST(request: Request) {
       .first();
     return payment
       ? reply(payment)
-      : error("Payment exceeds the remaining plan balance, or the subscription is unavailable.", 409);
+      : error("Payment exceeds the remaining agreed balance, or the subscription is unavailable.", 409);
   }
   if (b.action === "term") {
     const member = await db.prepare("SELECT role,archivedAt FROM members WHERE id=?").bind(id).first<{ role: string; archivedAt: string | null }>();
@@ -388,7 +380,7 @@ export async function POST(request: Request) {
       WHEN m.role IN ('owner','trainer','employee') THEN
         CASE WHEN ?='simulated' AND m.fingerprintEnrolled=0 THEN 'Fingerprint not enrolled' ELSE 'Granted' END
       WHEN EXISTS(SELECT 1 FROM terms t WHERE t.member=m.id AND t.start<=? AND t."end">?
-        AND COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0)>=${planPriceSql("t.plan")}) THEN
+        AND COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0)>=${termPriceSql("t")}) THEN
         CASE WHEN ?='simulated' AND m.fingerprintEnrolled=0 THEN 'Fingerprint not enrolled' ELSE 'Granted' END
       WHEN EXISTS(SELECT 1 FROM terms t WHERE t.member=m.id AND t.start<=? AND t."end">?) THEN 'Payment due'
       WHEN EXISTS(SELECT 1 FROM terms WHERE member=m.id AND start>?) THEN 'Scheduled'
