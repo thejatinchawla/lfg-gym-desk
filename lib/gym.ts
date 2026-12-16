@@ -4,13 +4,13 @@ export const plans = [
       id: "weights-" + months,
       name: "Weights",
       months,
-      price: [1000, 3000, 4000, 6000][i],
+      price: [1000, 2800, 4000, 6000][i],
     },
     {
       id: "cardio-" + months,
       name: "Weights + cardio",
       months,
-      price: [1200, 3300, 4500, 6500][i],
+      price: [1200, 3200, 4500, 6500][i],
     },
   ]),
   {
@@ -46,6 +46,7 @@ export type Term = {
   plan: string;
   start: string;
   end: string;
+  listPricePaise: number | null;
   agreedPricePaise: number | null;
 };
 export type Entry = {
@@ -87,8 +88,14 @@ export type Desk = {
 };
 export const planPricePaise = (planId: string) =>
   (plans.find((plan) => plan.id === planId)?.price ?? Infinity) * 100;
+export const newTermPricePaise = (planId: string, saleDay: string) =>
+  planId === "cardio-12" && saleDay >= "2026-12-01" && saleDay <= "2026-12-31"
+    ? 600000
+    : planPricePaise(planId);
+export const termListPricePaise = (term: Term) =>
+  term.listPricePaise ?? planPricePaise(term.plan);
 export const termPricePaise = (term: Term) =>
-  term.agreedPricePaise ?? planPricePaise(term.plan);
+  term.agreedPricePaise ?? termListPricePaise(term);
 export const paidPaise = (termId: string, payments: Payment[]) =>
   payments.filter((payment) => payment.termId === termId)
     .reduce((total, payment) => total + payment.amountPaise, 0);
@@ -100,7 +107,9 @@ export const termSettled = (term: Term, payments: Payment[], paidTermIds: string
 export const planPriceSql = (column: string) =>
   `CASE ${column} ${plans.map((plan) => `WHEN '${plan.id}' THEN ${plan.price * 100}`).join(" ")} ELSE 9223372036854775807 END`;
 export const termPriceSql = (alias: string) =>
-  `COALESCE(${alias}.agreedPricePaise, ${planPriceSql(`${alias}.plan`)})`;
+  `COALESCE(${alias}.agreedPricePaise, ${alias}.listPricePaise, ${planPriceSql(`${alias}.plan`)})`;
+export const termListPriceSql = (alias: string) =>
+  `COALESCE(${alias}.listPricePaise, ${planPriceSql(`${alias}.plan`)})`;
 export const gymDay = (now = new Date()) =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",

@@ -32,12 +32,13 @@ import {
   memberRoleLabels,
   memberRoles,
   membership,
+  newTermPricePaise,
   plans,
   paymentMethods,
   paidPaise,
-  planPricePaise,
   shiftDay,
   termPaid,
+  termListPricePaise,
   termPricePaise,
   termSettled,
   type Desk,
@@ -349,7 +350,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   const selectedPayment = payments.find((payment) => payment.id === panel?.paymentId && payment.termId === panel?.termId);
   const paymentPlanId = paymentTerm?.plan ?? panel?.planId;
   const paymentBalancePaise = panel?.termId && paymentPlanId
-    ? Math.max(0, (paymentTerm ? termPricePaise(paymentTerm) : planPricePaise(paymentPlanId)) - paidPaise(panel.termId, payments))
+    ? Math.max(0, (paymentTerm ? termPricePaise(paymentTerm) : newTermPricePaise(paymentPlanId, today)) - paidPaise(panel.termId, payments))
     : null;
   useEffect(() => {
     if (memberPageId && panel?.kind === "term" && !termStart && desk) {
@@ -1244,7 +1245,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     {canRecordPayments && (
                       <>
                         <small>{rupees(paidPaise(t.id, payments) / 100)} of {rupees(termPricePaise(t) / 100)} {t.agreedPricePaise === null ? "recorded" : "agreed price recorded"}
-                          {t.agreedPricePaise !== null && ` · ${rupees((planPricePaise(t.plan) - t.agreedPricePaise) / 100)} discount`}
+                          {t.agreedPricePaise !== null && ` · ${rupees((termListPricePaise(t) - t.agreedPricePaise) / 100)} discount`}
                           {!termPaid(t, payments) && ` · ${rupees(Math.max(0, termPricePaise(t) - paidPaise(t.id, payments)) / 100)} due before access`}
                         </small>
                         {!profile.archivedAt && !feeExempt(profile.role) && !termPaid(t, payments) && (
@@ -1303,9 +1304,9 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
               <label>
                 Membership plan
                 <select value={plan} onChange={(e) => setPlan(e.target.value)}>
-                  {plans.map((p) => (
+                  {plans.filter((p) => p.id !== "early-12").map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} · {p.months} mo · {rupees(p.price)}
+                      {p.name} · {p.months} mo · {rupees(newTermPricePaise(p.id, today) / 100)}{newTermPricePaise(p.id, today) < p.price * 100 ? " (Christmas–New Year offer)" : ""}
                     </option>
                   ))}
                 </select>

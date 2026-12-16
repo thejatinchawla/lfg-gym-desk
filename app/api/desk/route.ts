@@ -1,5 +1,5 @@
 import { getDeskActor } from "../../staff-auth";
-import { gymDay, plans, endOfTerm, paymentMethods, memberRoles, memberCode, planPriceSql, termPriceSql, type DeviceSync, type Member } from "../../../lib/gym";
+import { gymDay, plans, endOfTerm, paymentMethods, memberRoles, memberCode, newTermPricePaise, termListPriceSql, termPriceSql, type DeviceSync, type Member } from "../../../lib/gym";
 import { permissions } from "../../../lib/k30";
 import { getDb } from "../../../db/gateway";
 
@@ -225,7 +225,7 @@ export async function POST(request: Request) {
       FROM members m
       WHERE t.id=? AND t.member=? AND m.id=t.member AND m.role='member' AND m.archivedAt IS NULL
         AND t.agreedPricePaise IS NULL
-        AND ${paid}>0 AND ${paid}<${planPriceSql("t.plan")}
+        AND ${paid}>0 AND ${paid}<${termListPriceSql("t")}
       RETURNING t.agreedPricePaise
     `).bind(b.termId, id).first<{ agreedPricePaise: number }>();
     if (updated) return reply({ paid: true, agreedPricePaise: updated.agreedPricePaise });
@@ -336,7 +336,7 @@ export async function POST(request: Request) {
     if (member?.role !== "member") return error("This role has free access without a subscription.", 409);
     const plan = plans.find((p) => p.id === b.plan);
     if (
-      !plan ||
+      !plan || plan.id === "early-12" ||
       typeof b.start !== "string" ||
       !/^20\d\d-\d\d-\d\d$/.test(b.start)
     )
@@ -350,11 +350,11 @@ export async function POST(request: Request) {
     const end = endOfTerm(b.start, plan.months);
     await db
       .prepare(
-        `INSERT INTO terms(id,member,plan,start,"end")
-      SELECT ?,id,?,?,? FROM members WHERE id=? AND role='member' AND archivedAt IS NULL AND NOT EXISTS
+        `INSERT INTO terms(id,member,plan,start,"end",listPricePaise)
+      SELECT ?,id,?,?,?,? FROM members WHERE id=? AND role='member' AND archivedAt IS NULL AND NOT EXISTS
       (SELECT 1 FROM terms WHERE member=? AND start<? AND "end">?) ON CONFLICT DO NOTHING`,
       )
-      .bind(b.key, plan.id, b.start, end, id, id, end, b.start)
+      .bind(b.key, plan.id, b.start, end, newTermPricePaise(plan.id, today), id, id, end, b.start)
       .run();
     const row = await db
       .prepare(

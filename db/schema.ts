@@ -28,6 +28,7 @@ export const terms = sqliteTable(
     plan: text().notNull(),
     start: text().notNull(),
     end: text().notNull(), // Exclusive, in Asia/Kolkata.
+    listPricePaise: integer(), // Price when sold; protects existing subscriptions from future price changes.
     agreedPricePaise: integer(), // Discounted total agreed after payment, if any.
   },
   (t) => [uniqueIndex("term_member_start").on(t.member, t.start)],
