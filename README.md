@@ -39,6 +39,12 @@ Set a long random `GYM_DB_TOKEN` as a Supabase Edge Function secret. Set `SUPABA
 
 ## eSSL K30 Pro integration
 
+### Unlock the entrance from Gym Desk
+
+Apply `supabase/migrations/20261222000000_door_unlocks.sql` before deploying this feature. The **Unlock door** button is available to the owner and front desk staff. Each click creates a 30-second request; the running gym-side fingerprint bridge claims it and sends pyzk's `CMD_UNLOCK` to the K30 with a three-second pulse. Gym Desk shows success only after the K30 accepts the command and the bridge reports back. This does not verify that the physical door opened; check the entrance if the result is uncertain.
+
+Keep the **LFG K30 Fingerprint Bridge** scheduled task running with `--apply --watch`. It checks for an unlock request once per sync cycle, currently about every 15 seconds, after verifying the terminal serial. The button requires `K30_BRIDGE_TOKEN` and `K30_DEVICE_SERIAL` on the app server and matching bridge credentials on the gym computer. A request expires if the bridge is offline. If communication fails after a claim, the app reports an uncertain result and will not silently replay the pulse.
+
 The planned terminal is the [eSSL K30 Pro](https://esslsecurity.com/fingerprint/k30). The manufacturer lists TCP/IP, attendance push, and a 12 V door relay.
 
 1. Record the unit's firmware version and obtain the vendor's integration documentation for that version. Confirm how to read attendance and whether software can set expiry or disable and restore door access per user.

@@ -62,6 +62,16 @@ export const k30PendingDeletions = sqliteTable("k30_pending_deletions", {
   requestedAt: text().notNull(),
 });
 
+export const doorUnlocks = sqliteTable("door_unlocks", {
+  id: text().primaryKey(),
+  serial: text().notNull(),
+  requestedBy: text().notNull(),
+  requestedAt: text().notNull(),
+  expiresAt: text().notNull(),
+  status: text().notNull(),
+  completedAt: text(),
+}, (t) => [index("door_unlocks_pending").on(t.serial, t.status, t.requestedAt)]);
+
 export const payments = sqliteTable(
   "payments",
   {

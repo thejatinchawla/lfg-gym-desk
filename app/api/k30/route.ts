@@ -30,6 +30,8 @@ const requestSchema = z.discriminatedUnion("action", [
     })
     .strict(),
   z.object({ action: z.literal("pendingDeletions") }).strict(),
+  z.object({ action: z.literal("pendingUnlock") }).strict(),
+  z.object({ action: z.literal("unlockResult"), id: z.string().uuid(), opened: z.boolean() }).strict(),
   z.object({ action: z.literal("deletionApplied"), readerId: id }).strict(),
   z
     .object({
@@ -80,6 +82,28 @@ export async function POST(request: Request) {
 
   const db = getDb();
   const now = new Date();
+  if (data.action === "pendingUnlock") {
+    // Claim before sending a physical command. A lost response stays uncertain instead of replaying it.
+    const command = await db.prepare(`
+      UPDATE door_unlocks SET status='processing'
+      WHERE id=(
+        SELECT id FROM door_unlocks
+        WHERE serial=? AND status='pending' AND expiresAt>?
+        ORDER BY requestedAt LIMIT 1
+      ) AND status='pending'
+      RETURNING id
+    `).bind(serial, now.toISOString()).first<{ id: string }>();
+    return reply({ id: command?.id ?? null });
+  }
+  if (data.action === "unlockResult") {
+    const row = await db.prepare(`
+      UPDATE door_unlocks SET status=?, completedAt=?
+      WHERE id=? AND serial=? AND status='processing'
+      RETURNING id
+    `).bind(data.opened ? "opened" : "failed", now.toISOString(), data.id, serial)
+      .first<{ id: string }>();
+    return row ? reply({ recorded: true }) : reply({ error: "Unlock request not found or already completed." }, 409);
+  }
   if (data.action === "pendingDeletions") {
     const rows = await db.prepare("SELECT readerId FROM k30_pending_deletions ORDER BY requestedAt LIMIT 90").all<{ readerId: number }>();
     return reply({ readerIds: rows.results.map((row) => row.readerId) });

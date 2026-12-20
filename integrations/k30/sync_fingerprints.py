@@ -213,6 +213,21 @@ def sync_once(args, serial, token, site_token):
     try:
         if connection.get_serialnumber().strip() != serial:
             raise RuntimeError("K30 serial mismatch; no changes made.")
+        if args.apply and args.watch:
+            try:
+                command = call_api(args.url, serial, token, site_token, {"action": "pendingUnlock"})
+            except RuntimeError as error:
+                # An older deployed app has no unlock action yet. Keep access sync working.
+                if "HTTP 400" not in str(error):
+                    raise
+                command = {}
+            if command.get("id"):
+                # pyzk sends CMD_UNLOCK to the K30 relay; 3 seconds is the door pulse.
+                opened = connection.unlock(time=3)
+                call_api(args.url, serial, token, site_token, {
+                    "action": "unlockResult", "id": command["id"], "opened": bool(opened),
+                })
+                print(f"Door unlock {command['id']}: K30 accepted command", flush=True)
         users = apply_deletions(
             connection, connection.get_users(), store, args, serial, token, site_token
         )

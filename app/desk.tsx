@@ -207,6 +207,8 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   const [message, setMessage] = useState(""),
     [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
+  const [doorState, setDoorState] = useState<"idle" | "pending" | "opened" | "failed" | "expired" | "unknown">("idle");
+  const [doorBusy, setDoorBusy] = useState(false);
   const [readerId, setReaderId] = useState(""),
     [last, setLast] = useState<Entry | null>(null);
   const [newMemberPhoto, setNewMemberPhoto] = useState<File | null>(null);
@@ -216,6 +218,36 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     [newRole, setNewRole] = useState<MemberRole>("member");
   const pending = useRef(false),
     retryKey = useRef<{ payload: string; key: string } | null>(null);
+  async function unlockDoor() {
+    if (doorBusy) return;
+    setDoorBusy(true);
+    setDoorState("pending");
+    try {
+      const response = await fetch("/api/door", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "unlock" }),
+      });
+      const result = await response.json() as { id?: string; error?: string };
+      if (!response.ok || !result.id) throw new Error(result.error ?? "Could not request door unlock.");
+      for (let attempt = 0; attempt < 17; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const statusResponse = await fetch(`/api/door?id=${encodeURIComponent(result.id)}`, { cache: "no-store" });
+        const status = await statusResponse.json() as { status?: typeof doorState | "processing"; error?: string };
+        if (!statusResponse.ok) throw new Error(status.error ?? "Could not check door status.");
+        if (status.status && status.status !== "pending" && status.status !== "processing") {
+          setDoorState(status.status);
+          return;
+        }
+      }
+      setDoorState("unknown");
+    } catch (error) {
+      setDoorState("failed");
+      setFailure(error instanceof Error ? error.message : "Could not request door unlock.");
+    } finally {
+      setDoorBusy(false);
+    }
+  }
   const load = useCallback(async () => {
     setDesk(await api());
   }, []);
@@ -619,6 +651,11 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
             </div>
             <div className="row">
               <h1>{tab === "Overview" ? "Front desk" : tab}</h1>
+              {role !== "finance" && (
+                <button className="primary" type="button" onClick={() => void unlockDoor()} disabled={doorBusy}>
+                  <DoorOpen size={17} /> {doorBusy ? "Unlocking…" : "Unlock door"}
+                </button>
+              )}
               {["Overview", "Members", "Subscriptions"].includes(tab) && (
                 <button
                   className="primary"
@@ -640,6 +677,15 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 </button>
               )}
             </div>
+            {role !== "finance" && doorState !== "idle" && (
+              <p className="door-status" role="status">
+                {doorState === "pending" ? "Waiting for the K30 bridge…"
+                  : doorState === "opened" ? "K30 accepted the door unlock command."
+                  : doorState === "expired" ? "Unlock request expired before the bridge received it."
+                  : doorState === "unknown" ? "Door state is uncertain. Check the entrance before trying again."
+                  : "Door unlock failed. Check the K30 bridge."}
+              </p>
+            )}
           </div>
           {failure && !panel && (
             <div role="alert" className="notice error">
