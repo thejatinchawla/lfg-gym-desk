@@ -82,17 +82,23 @@ export async function POST(request: Request) {
   }
 
   if (body.action === "sale") {
+    const kind = body.kind === "sale" || body.kind === "free" ? body.kind : null;
+    const recipientType = body.recipientType === "me" || body.recipientType === "family" ? body.recipientType : null;
+    const recipientName = typeof body.recipientName === "string" ? body.recipientName.trim() : "";
     if (!uuid(body.productId) || !quantity(body.quantity) || !money(body.sellUnitPaise) ||
-        !money(body.supplierUnitPaise) || Number(body.sellUnitPaise) < Number(body.supplierUnitPaise))
-      return error("Enter a valid quantity and unit prices. Selling price must cover the supplier amount.");
+        !money(body.supplierUnitPaise) || !kind || recipientName.length > 80 ||
+        (kind === "sale" && (Number(body.sellUnitPaise) < Number(body.supplierUnitPaise) || body.recipientType || recipientName)) ||
+        (kind === "free" && (Number(body.sellUnitPaise) !== 0 || !recipientType)))
+      return error("Enter a valid quantity, sale type, recipient, and unit prices.");
     const inserted = await db.prepare(`
-      INSERT INTO supplement_sales (id,product,quantity,sellUnitPaise,supplierUnitPaise,soldOn,recordedAt,recordedBy)
-      SELECT ?,p.id,?,?,?,?,?,? FROM supplement_products p
+      INSERT INTO supplement_sales (id,product,quantity,sellUnitPaise,supplierUnitPaise,kind,recipientType,recipientName,soldOn,recordedAt,recordedBy)
+      SELECT ?,p.id,?,?,?,?,?,?,?,?,? FROM supplement_products p
       WHERE p.id=? AND p.supplier=? AND p.active=1 AND
         COALESCE((SELECT sum(delta) FROM supplement_stock_movements WHERE product=p.id),0)
         - COALESCE((SELECT sum(quantity) FROM supplement_sales WHERE product=p.id AND voidedAt IS NULL),0) >= ?
       RETURNING id
-    `).bind(id,body.quantity,body.sellUnitPaise,body.supplierUnitPaise,gymDay(),now,
+    `).bind(id,body.quantity,body.sellUnitPaise,body.supplierUnitPaise,kind,
+      kind === "free" ? recipientType : null,kind === "free" ? recipientName || null : null,gymDay(),now,
       actor.user.email,body.productId,supplierId,body.quantity).first();
     return inserted ? reply({ id }) : error("Product unavailable or insufficient stock.", 409);
   }

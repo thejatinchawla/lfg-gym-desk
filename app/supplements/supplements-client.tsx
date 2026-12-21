@@ -41,13 +41,16 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
   const [stockQuantity, setStockQuantity] = useState("");
   const [stockNote, setStockNote] = useState("");
   const [saleProduct, setSaleProduct] = useState("");
+  const [saleKind, setSaleKind] = useState<"sale" | "free">("sale");
+  const [recipientType, setRecipientType] = useState<"me" | "family">("me");
+  const [recipientName, setRecipientName] = useState("");
   const [saleQuantity, setSaleQuantity] = useState("1");
   const [salePrice, setSalePrice] = useState("");
   const [saleSupplierAmount, setSaleSupplierAmount] = useState("");
   const [settlementAmount, setSettlementAmount] = useState("");
   const [settlementMethod, setSettlementMethod] = useState("UPI");
   const [settlementNote, setSettlementNote] = useState("");
-  const [correction, setCorrection] = useState<{ action: "voidSale" | "voidSettlement"; recordId: string } | null>(null);
+  const [correction, setCorrection] = useState<{ action: "voidSale" | "voidSettlement"; recordId: string; free?: boolean } | null>(null);
   const [correctionReason, setCorrectionReason] = useState("");
   const activeProducts = desk.products.filter((product) => product.active);
   const selectedSale = activeProducts.find((product) => product.id === saleProduct) ?? activeProducts[0];
@@ -190,7 +193,7 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
         </div>}
         <div className="supplement-stats">
           <div className="stat"><span>Stock remaining</span><strong>{stockUnits}</strong><small>Units across {desk.products.length} products</small></div>
-          <div className="stat"><span>Units sold</span><strong>{desk.summary.soldUnits}</strong><small>{rupees(desk.summary.revenuePaise)} in sales</small></div>
+          <div className="stat"><span>Units sold</span><strong>{desk.summary.soldUnits}</strong><small>{rupees(desk.summary.revenuePaise)} in sales · {desk.summary.freeUnits} free items</small></div>
           <div className="stat"><span>My commission</span><strong>{rupees(desk.summary.commissionPaise)}</strong><small>Selling value less supplier amount</small></div>
           <div className="stat payable"><span>Payable to {desk.supplierName}</span><strong>{rupees(desk.summary.payablePaise)}</strong><small>{rupees(desk.summary.supplierEarnedPaise)} earned · {rupees(desk.summary.paidPaise)} paid</small></div>
         </div>
@@ -228,16 +231,19 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
               <div className="actions"><button className="primary" disabled={busy || !selectedStock}>Save stock movement</button><button type="button" disabled={busy} onClick={closeForm}>Cancel</button></div>
             </form>
           </section>}
-          {activeForm === "sale" && <section className="supplement-form-section"><h2 id="supplement-modal-title">Record a sale</h2><p>A sale removes stock and adds the supplier amount to the payable balance.</p>
+          {activeForm === "sale" && <section className="supplement-form-section"><h2 id="supplement-modal-title">Record a sale or free item</h2><p>Both options remove units from stock. The supplier amount entered below determines what becomes payable.</p>
             <form onSubmit={(event) => handleSubmit(event, async () => {
               if (!selectedSale) throw new Error("Add an active product before recording a sale.");
-              const saved = await save({ action: "sale", productId: selectedSale?.id, quantity: Number(saleQuantity), sellUnitPaise: paise(salePrice || moneyInput(selectedSale.sellPricePaise)), supplierUnitPaise: paise(saleSupplierAmount || moneyInput(selectedSale.supplierPricePaise)) }, "Sale recorded.");
-              if (saved) { setSaleQuantity("1"); setSalePrice(""); setSaleSupplierAmount(""); setActiveForm(null); }
+              const saved = await save({ action: "sale", kind: saleKind, productId: selectedSale.id, quantity: Number(saleQuantity), sellUnitPaise: saleKind === "free" ? 0 : paise(salePrice || moneyInput(selectedSale.sellPricePaise)), supplierUnitPaise: paise(saleSupplierAmount || moneyInput(selectedSale.supplierPricePaise)), recipientType: saleKind === "free" ? recipientType : null, recipientName: saleKind === "free" ? recipientName : "" }, saleKind === "free" ? "Free item recorded." : "Sale recorded.");
+              if (saved) { setSaleQuantity("1"); setSalePrice(""); setSaleSupplierAmount(""); setRecipientName(""); setSaleKind("sale"); setActiveForm(null); }
             })}>
+              <label>Type<select value={saleKind} onChange={(event) => { setSaleKind(event.target.value as typeof saleKind); setSalePrice(""); setSaleSupplierAmount(""); }}><option value="sale">Paid sale</option><option value="free">Free item for me or family</option></select></label>
               <label>Product<select required value={selectedSale?.id ?? ""} onChange={(event) => { setSaleProduct(event.target.value); setSalePrice(""); setSaleSupplierAmount(""); }}>{activeProducts.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.stock} left</option>)}</select></label>
-              <label>Units sold<input type="number" step="1" min="1" required value={saleQuantity} onChange={(event) => setSaleQuantity(event.target.value)} /></label>
-              <div className="supplement-fields"><label>Actual selling price per unit ₹<input type="number" step="0.01" min="0" required value={salePrice || (selectedSale ? moneyInput(selectedSale.sellPricePaise) : "")} onChange={(event) => setSalePrice(event.target.value)} /></label><label>Supplier amount per unit ₹<input type="number" step="0.01" min="0" required value={saleSupplierAmount || (selectedSale ? moneyInput(selectedSale.supplierPricePaise) : "")} onChange={(event) => setSaleSupplierAmount(event.target.value)} /></label></div>
-              <div className="actions"><button className="primary" disabled={busy || !selectedSale}>Record sale</button><button type="button" disabled={busy} onClick={closeForm}>Cancel</button></div>
+              <label>Units {saleKind === "free" ? "taken" : "sold"}<input type="number" step="1" min="1" required value={saleQuantity} onChange={(event) => setSaleQuantity(event.target.value)} /></label>
+              {saleKind === "free" && <div className="supplement-fields"><label>For whom?<select value={recipientType} onChange={(event) => setRecipientType(event.target.value as typeof recipientType)}><option value="me">Me</option><option value="family">Family member</option></select></label><label>Name (optional)<input maxLength={80} value={recipientName} onChange={(event) => setRecipientName(event.target.value)} /></label></div>}
+              <div className={saleKind === "free" ? "" : "supplement-fields"}>{saleKind === "sale" && <label>Actual selling price per unit ₹<input type="number" step="0.01" min="0" required value={salePrice || (selectedSale ? moneyInput(selectedSale.sellPricePaise) : "")} onChange={(event) => setSalePrice(event.target.value)} /></label>}<label>Supplier amount {saleKind === "free" ? "owed" : ""} per unit ₹<input type="number" step="0.01" min="0" required value={saleSupplierAmount || (selectedSale ? moneyInput(selectedSale.supplierPricePaise) : "")} onChange={(event) => setSaleSupplierAmount(event.target.value)} /></label></div>
+              {saleKind === "free" && <small>Enter ₹0 only if Protein World has waived its amount for this item.</small>}
+              <div className="actions"><button className="primary" disabled={busy || !selectedSale}>{saleKind === "free" ? "Record free item" : "Record sale"}</button><button type="button" disabled={busy} onClick={closeForm}>Cancel</button></div>
             </form>
           </section>}
           {activeForm === "settlement" && <section className="supplement-form-section"><h2 id="supplement-modal-title">Pay {desk.supplierName}</h2><p>Record an amount you have actually paid. The payable balance then decreases.</p>
@@ -259,12 +265,12 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
         </section>
 
         <div className="supplement-history-grid">
-          <section className="card pad"><h2>Sales</h2><p>Recent sales with the prices recorded at the time.</p>{desk.sales.length ? <div className="supplement-history">{desk.sales.map((sale) => <div className="history" key={sale.id}><div className="supplement-record"><strong>{sale.productName} × {sale.quantity}</strong><strong>{rupees(sale.quantity * sale.sellUnitPaise)}</strong></div><small>{date(sale.soldOn)} · Supplier {rupees(sale.quantity * sale.supplierUnitPaise)} · Commission {rupees(sale.quantity * (sale.sellUnitPaise - sale.supplierUnitPaise))}</small>{sale.voidedAt ? <small>Corrected: {sale.voidReason}</small> : desk.role === "owner" && <button className="plain" onClick={() => { setCorrection({ action: "voidSale", recordId: sale.id }); setCorrectionReason(""); }}>Correct sale</button>}</div>)}</div> : <p>No sales recorded.</p>}</section>
+          <section className="card pad"><h2>Sales and free items</h2><p>Recent stock taken, with the amounts recorded at the time.</p>{desk.sales.length ? <div className="supplement-history">{desk.sales.map((sale) => <div className="history" key={sale.id}><div className="supplement-record"><strong>{sale.productName} × {sale.quantity}</strong><strong>{sale.kind === "free" ? "Free" : rupees(sale.quantity * sale.sellUnitPaise)}</strong></div><small>{date(sale.soldOn)} · {sale.kind === "free" ? `For ${sale.recipientType === "me" ? "me" : "family member"}${sale.recipientName ? ` (${sale.recipientName})` : ""} · Supplier ${rupees(sale.quantity * sale.supplierUnitPaise)}` : `Supplier ${rupees(sale.quantity * sale.supplierUnitPaise)} · Commission ${rupees(sale.quantity * (sale.sellUnitPaise - sale.supplierUnitPaise))}`}</small>{sale.voidedAt ? <small>Corrected: {sale.voidReason}</small> : desk.role === "owner" && <button className="plain" onClick={() => { setCorrection({ action: "voidSale", recordId: sale.id, free: sale.kind === "free" }); setCorrectionReason(""); }}>Correct {sale.kind === "free" ? "free item" : "sale"}</button>}</div>)}</div> : <p>No sales or free items recorded.</p>}</section>
           <section className="card pad"><h2>Payments to supplier</h2><p>Only payments actually made reduce the payable balance.</p>{desk.settlements.length ? <div className="supplement-history">{desk.settlements.map((payment) => <div className="history" key={payment.id}><div className="supplement-record"><strong>{rupees(payment.amountPaise)}</strong><span>{payment.method}</span></div><small>{date(payment.paidOn)}{payment.note && ` · ${payment.note}`}</small>{payment.voidedAt ? <small>Corrected: {payment.voidReason}</small> : desk.role === "owner" && <button className="plain" onClick={() => { setCorrection({ action: "voidSettlement", recordId: payment.id }); setCorrectionReason(""); }}>Correct payment</button>}</div>)}</div> : <p>No supplier payments recorded.</p>}</section>
         </div>
         <section className="card pad"><h2>Stock movement history</h2>{desk.movements.length ? <div className="supplement-history">{desk.movements.map((movement) => <div className="history" key={movement.id}><div className="supplement-record"><strong>{movement.productName}</strong><strong>{movement.delta > 0 ? "+" : ""}{movement.delta} units</strong></div><small>{movement.kind} · {date(movement.recordedAt)}{movement.note && ` · ${movement.note}`}</small></div>)}</div> : <p>No stock movements recorded.</p>}</section>
       </div>
     </main>
-    {correction && <div className="modal-backdrop"><div className="modal card pad" role="dialog" aria-modal="true" aria-label="Correct record"><h2>Correct record</h2><p>The original record stays in the history with your reason. {correction.action === "voidSale" ? "The sale will no longer count, and its units return to stock." : "The payment will no longer reduce the supplier balance."}</p><form onSubmit={(event) => handleSubmit(event, async () => { const saved = await save({ ...correction, reason: correctionReason }, "Record corrected."); if (saved) setCorrection(null); })}><label>Reason<input required maxLength={300} value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></label><div className="actions"><button className="danger" disabled={busy}>Confirm correction</button><button type="button" onClick={() => setCorrection(null)}>Cancel</button></div></form></div></div>}
+    {correction && <div className="modal-backdrop"><div className="modal card pad" role="dialog" aria-modal="true" aria-label="Correct record"><h2>Correct record</h2><p>The original record stays in the history with your reason. {correction.action === "voidSale" ? `The ${correction.free ? "free item" : "sale"} will no longer count, and its units return to stock.` : "The payment will no longer reduce the supplier balance."}</p><form onSubmit={(event) => handleSubmit(event, async () => { const saved = await save({ ...correction, reason: correctionReason }, "Record corrected."); if (saved) setCorrection(null); })}><label>Reason<input required maxLength={300} value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></label><div className="actions"><button className="danger" disabled={busy}>Confirm correction</button><button type="button" onClick={() => setCorrection(null)}>Cancel</button></div></form></div></div>}
   </div>;
 }

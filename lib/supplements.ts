@@ -21,6 +21,9 @@ export type SupplementSale = {
   quantity: number;
   sellUnitPaise: number;
   supplierUnitPaise: number;
+  kind: "sale" | "free";
+  recipientType: "me" | "family" | null;
+  recipientName: string | null;
   soldOn: string;
   recordedAt: string;
   voidedAt: string | null;
@@ -55,7 +58,7 @@ export type SupplementDesk = {
   sales: SupplementSale[];
   settlements: SupplementSettlement[];
   movements: StockMovement[];
-  summary: { soldUnits: number; revenuePaise: number; supplierEarnedPaise: number; commissionPaise: number; paidPaise: number; payablePaise: number };
+  summary: { soldUnits: number; freeUnits: number; revenuePaise: number; supplierEarnedPaise: number; commissionPaise: number; paidPaise: number; payablePaise: number };
 };
 
 export async function getSupplementActor() {
@@ -82,6 +85,7 @@ export async function getSupplementDesk(actor: NonNullable<Awaited<ReturnType<ty
     `).bind(actor.supplier),
     db.prepare(`
       SELECT s.id,s.product,p.name AS "productName",s.quantity,s.sellUnitPaise,s.supplierUnitPaise,
+        s.kind,s.recipientType,s.recipientName,
         s.soldOn,s.recordedAt,s.voidedAt,s.voidReason
       FROM supplement_sales s JOIN supplement_products p ON p.id=s.product
       WHERE p.supplier=? ORDER BY s.recordedAt DESC,s.id DESC LIMIT 500
@@ -94,11 +98,13 @@ export async function getSupplementDesk(actor: NonNullable<Awaited<ReturnType<ty
     `).bind(actor.supplier),
     db.prepare(`
       SELECT
-        COALESCE((SELECT sum(s.quantity) FROM supplement_sales s JOIN supplement_products p ON p.id=s.product WHERE p.supplier=? AND s.voidedAt IS NULL),0) AS "soldUnits",
+        COALESCE((SELECT sum(s.quantity) FROM supplement_sales s JOIN supplement_products p ON p.id=s.product WHERE p.supplier=? AND s.kind='sale' AND s.voidedAt IS NULL),0) AS "soldUnits",
+        COALESCE((SELECT sum(s.quantity) FROM supplement_sales s JOIN supplement_products p ON p.id=s.product WHERE p.supplier=? AND s.kind='free' AND s.voidedAt IS NULL),0) AS "freeUnits",
         COALESCE((SELECT sum(s.quantity*s.sellUnitPaise) FROM supplement_sales s JOIN supplement_products p ON p.id=s.product WHERE p.supplier=? AND s.voidedAt IS NULL),0) AS "revenuePaise",
+        COALESCE((SELECT sum(s.quantity*(s.sellUnitPaise-s.supplierUnitPaise)) FROM supplement_sales s JOIN supplement_products p ON p.id=s.product WHERE p.supplier=? AND s.kind='sale' AND s.voidedAt IS NULL),0) AS "commissionPaise",
         COALESCE((SELECT sum(s.quantity*s.supplierUnitPaise) FROM supplement_sales s JOIN supplement_products p ON p.id=s.product WHERE p.supplier=? AND s.voidedAt IS NULL),0) AS "supplierEarnedPaise",
         COALESCE((SELECT sum(amountPaise) FROM supplement_settlements WHERE supplier=? AND voidedAt IS NULL),0) AS "paidPaise"
-    `).bind(actor.supplier,actor.supplier,actor.supplier,actor.supplier),
+    `).bind(actor.supplier,actor.supplier,actor.supplier,actor.supplier,actor.supplier,actor.supplier),
   ]);
   const total = totals.results[0] as Record<string, string | number>;
   const revenuePaise = Number(total.revenuePaise);
@@ -112,8 +118,8 @@ export async function getSupplementDesk(actor: NonNullable<Awaited<ReturnType<ty
     settlements: settlements.results as SupplementSettlement[],
     movements: movements.results as StockMovement[],
     summary: {
-      soldUnits: Number(total.soldUnits), revenuePaise, supplierEarnedPaise,
-      commissionPaise: revenuePaise - supplierEarnedPaise,
+      soldUnits: Number(total.soldUnits), freeUnits: Number(total.freeUnits), revenuePaise, supplierEarnedPaise,
+      commissionPaise: Number(total.commissionPaise),
       paidPaise, payablePaise: supplierEarnedPaise - paidPaise,
     },
   };

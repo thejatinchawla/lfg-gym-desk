@@ -34,6 +34,8 @@ const columnNames: Record<string, string> = {
   soldon: "soldOn",
   voidedat: "voidedAt",
   voidreason: "voidReason",
+  recipienttype: "recipientType",
+  recipientname: "recipientName",
 };
 
 function convertRow(row: Record<string, unknown>) {
