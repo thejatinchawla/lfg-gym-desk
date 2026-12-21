@@ -7,6 +7,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { staffLabels, type Role } from "../lib/staff";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useMobileMenuFocus } from "./use-mobile-menu-focus";
 import {
   Activity,
   ArrowRight,
@@ -19,6 +20,7 @@ import {
   FingerprintPattern,
   LayoutDashboard,
   MapPin,
+  Menu,
   Plus,
   Search,
   UserPlus,
@@ -196,6 +198,22 @@ async function api<T = Desk>(body?: Record<string, unknown>): Promise<T> {
 
 export default function DeskApp({ role, memberPageId, initialAction, initialTermId }: { role: Role; memberPageId?: number; initialAction?: "edit" | "term" | "enroll" | "payment" | "delete"; initialTermId?: string }) {
   const router = useRouter();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuCloseRef = useRef<HTMLButtonElement>(null);
+  const menuSidebarRef = useRef<HTMLElement>(null);
+  const onMenuKeyDown = useMobileMenuFocus(menuSidebarRef, setMenuOpen);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    const trigger = menuTriggerRef.current;
+    document.body.style.overflow = "hidden";
+    menuCloseRef.current?.focus();
+    const media = window.matchMedia("(max-width: 700px)");
+    const onResize = () => { if (!media.matches) setMenuOpen(false); };
+    media.addEventListener("change", onResize);
+    return () => { document.body.style.overflow = previousOverflow; media.removeEventListener("change", onResize); trigger?.focus(); };
+  }, [menuOpen]);
   const canManageMembers = role !== "finance";
   const canRecordPayments = role !== "front_desk";
   const [desk, setDesk] = useState<Desk | null>(null),
@@ -560,7 +578,13 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   }
   return (
     <div className="shell">
-      <aside>
+      <div className="mobile-header">
+        <button ref={menuTriggerRef} type="button" aria-label="Open menu" aria-expanded={menuOpen} aria-controls="desk-sidebar" onClick={() => setMenuOpen(true)}><Menu size={21} /><span>Menu</span></button>
+        <strong>GYM DESK</strong>
+      </div>
+      {menuOpen && <button className="mobile-scrim" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
+      <aside id="desk-sidebar" ref={menuSidebarRef} className={`app-sidebar${menuOpen ? " open" : ""}`} onKeyDown={onMenuKeyDown}>
+        <button ref={menuCloseRef} className="mobile-menu-close" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={20} /></button>
         <div className="brand">
           <Image src="/lfg-mark.webp" alt="LFG" width={52} height={42} />
           <span>GYM DESK</span>
@@ -581,19 +605,20 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 aria-current={(memberPageId ? t.name === (role === "finance" ? "Finance" : "Members") : tab === t.name) ? "page" : undefined}
                 className={(memberPageId ? t.name === (role === "finance" ? "Finance" : "Members") : tab === t.name) ? "selected" : ""}
                 key={t.name}
-                onClick={() => memberPageId ? router.push("/") : go(t.name)}
+                onClick={() => { setMenuOpen(false); if (memberPageId) router.push("/"); else go(t.name); }}
               >
                 <t.icon size={18} />
                 {t.name}
               </button>
             ))}
-          {role === "owner" && <Link href="/supplements">Supplements</Link>}
+          {role === "owner" && <Link href="/supplements" onClick={() => setMenuOpen(false)}>Supplements</Link>}
         </nav>
         <div className="aside-foot">
           <span className="dot" /> Front desk{" "}
           <small>Lucky’s Fitness Gym · {staffLabels[role]}</small>
-          <Link href="/account">Account settings</Link>
+          <Link href="/account" onClick={() => setMenuOpen(false)}>Account settings</Link>
           <button type="button" onClick={async () => {
+            setMenuOpen(false);
             await browserAuth().auth.signOut();
             router.replace("/login");
             router.refresh();

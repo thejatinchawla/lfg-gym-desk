@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { browserAuth } from "../../lib/supabase-browser";
 import { jpegImageBlob } from "../../lib/client-image";
 import type { SupplementDesk, SupplementProduct } from "../../lib/supplements";
+import { Menu, X } from "lucide-react";
+import { useMobileMenuFocus } from "../use-mobile-menu-focus";
 
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const date = (value: string) => new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -22,6 +24,22 @@ type ActionForm = "product" | "stock" | "sale" | "settlement";
 
 export default function SupplementsClient({ initial }: { initial: SupplementDesk }) {
   const router = useRouter();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuCloseRef = useRef<HTMLButtonElement>(null);
+  const menuSidebarRef = useRef<HTMLElement>(null);
+  const onMenuKeyDown = useMobileMenuFocus(menuSidebarRef, setMenuOpen);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    const trigger = menuTriggerRef.current;
+    document.body.style.overflow = "hidden";
+    menuCloseRef.current?.focus();
+    const media = window.matchMedia("(max-width: 700px)");
+    const onResize = () => { if (!media.matches) setMenuOpen(false); };
+    media.addEventListener("change", onResize);
+    return () => { document.body.style.overflow = previousOverflow; media.removeEventListener("change", onResize); trigger?.focus(); };
+  }, [menuOpen]);
   const [desk, setDesk] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -165,18 +183,24 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
   }
 
   return <div className="shell">
-    <aside>
+    <div className="mobile-header">
+      <button ref={menuTriggerRef} type="button" aria-label="Open menu" aria-expanded={menuOpen} aria-controls="supplements-sidebar" onClick={() => setMenuOpen(true)}><Menu size={21} /><span>Menu</span></button>
+      <strong>GYM DESK</strong>
+    </div>
+    {menuOpen && <button className="mobile-scrim" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
+    <aside id="supplements-sidebar" ref={menuSidebarRef} className={`app-sidebar${menuOpen ? " open" : ""}`} onKeyDown={onMenuKeyDown}>
+      <button ref={menuCloseRef} className="mobile-menu-close" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={20} /></button>
       <div className="brand"><Image src="/lfg-mark.webp" alt="LFG" width={52} height={42} /><span>GYM DESK</span></div>
       <div className="location">Boisar · {desk.supplierName}</div>
       <nav aria-label="Main navigation">
-        {desk.role === "owner" && <Link href="/">Front desk</Link>}
-        <Link href="/supplements" aria-current="page" className="selected">Supplements</Link>
+        {desk.role === "owner" && <Link href="/" onClick={() => setMenuOpen(false)}>Front desk</Link>}
+        <Link href="/supplements" aria-current="page" className="selected" onClick={() => setMenuOpen(false)}>Supplements</Link>
       </nav>
       <div className="aside-foot">
         <span className="dot" /> {desk.role === "owner" ? "Owner" : "Supplier view"}
         <small>{desk.supplierName}</small>
-        <Link href="/account">Account settings</Link>
-        <button type="button" onClick={async () => { await browserAuth().auth.signOut(); router.replace("/login"); router.refresh(); }}>Sign out</button>
+        <Link href="/account" onClick={() => setMenuOpen(false)}>Account settings</Link>
+        <button type="button" onClick={async () => { setMenuOpen(false); await browserAuth().auth.signOut(); router.replace("/login"); router.refresh(); }}>Sign out</button>
       </div>
     </aside>
     <main className="supplement-main">
