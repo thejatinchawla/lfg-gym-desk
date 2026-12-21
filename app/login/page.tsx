@@ -34,7 +34,7 @@ export default function LoginPage() {
         <Image src="/lfg-mark.webp" alt="LFG" width={72} height={58} />
         <p className="kicker">LUCKY’S FITNESS GYM</p>
         <h1>Gym Desk</h1>
-        <p>Sign in with your staff account.</p>
+        <p>Sign in with your Gym Desk account.</p>
         <label>Email<input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         {error && <p className="notice error" role="alert">{error}</p>}

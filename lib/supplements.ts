@@ -1,0 +1,120 @@
+import { getGymUser } from "../app/gym-auth";
+import { getDb } from "../db/gateway";
+
+export const supplierId = "protein-world";
+
+export type SupplementProduct = {
+  id: string;
+  name: string;
+  sku: string | null;
+  sellPricePaise: number;
+  supplierPricePaise: number;
+  active: number;
+  stock: number;
+  imageUpdatedAt: string | null;
+};
+
+export type SupplementSale = {
+  id: string;
+  product: string;
+  productName: string;
+  quantity: number;
+  sellUnitPaise: number;
+  supplierUnitPaise: number;
+  soldOn: string;
+  recordedAt: string;
+  voidedAt: string | null;
+  voidReason: string | null;
+};
+
+export type SupplementSettlement = {
+  id: string;
+  amountPaise: number;
+  paidOn: string;
+  method: string;
+  note: string;
+  recordedAt: string;
+  voidedAt: string | null;
+  voidReason: string | null;
+};
+
+export type StockMovement = {
+  id: string;
+  product: string;
+  productName: string;
+  kind: "received" | "returned" | "adjustment";
+  delta: number;
+  note: string;
+  recordedAt: string;
+};
+
+export type SupplementDesk = {
+  role: "owner" | "supplier";
+  supplierName: string;
+  products: SupplementProduct[];
+  sales: SupplementSale[];
+  settlements: SupplementSettlement[];
+  movements: StockMovement[];
+  summary: { soldUnits: number; revenuePaise: number; supplierEarnedPaise: number; commissionPaise: number; paidPaise: number; payablePaise: number };
+};
+
+export async function getSupplementActor() {
+  const user = await getGymUser();
+  if (!user || !process.env.SUPABASE_GATEWAY_URL || !process.env.SUPABASE_GATEWAY_TOKEN || !process.env.GYM_OWNER_EMAIL) return null;
+  const email = user.email.trim().toLowerCase();
+  if (email === process.env.GYM_OWNER_EMAIL.trim().toLowerCase())
+    return { user, role: "owner" as const, supplier: supplierId };
+  const supplier = await getDb().prepare("SELECT id FROM supplement_suppliers WHERE loginEmail=? AND active=1")
+    .bind(email).first<{ id: string }>();
+  return supplier ? { user, role: "supplier" as const, supplier: supplier.id } : null;
+}
+
+export async function getSupplementDesk(actor: NonNullable<Awaited<ReturnType<typeof getSupplementActor>>>): Promise<SupplementDesk> {
+  const db = getDb();
+  const [supplier, products, sales, settlements, movements, totals] = await db.batch([
+    db.prepare("SELECT name FROM supplement_suppliers WHERE id=?").bind(actor.supplier),
+    db.prepare(`
+      SELECT p.id,p.name,p.sku,p.sellPricePaise,p.supplierPricePaise,p.active,
+        (SELECT updatedAt FROM supplement_product_images WHERE product=p.id) AS "imageUpdatedAt",
+        (COALESCE((SELECT sum(delta) FROM supplement_stock_movements WHERE product=p.id),0)
+        - COALESCE((SELECT sum(quantity) FROM supplement_sales WHERE product=p.id AND voidedAt IS NULL),0))::integer AS stock
+      FROM supplement_products p WHERE p.supplier=? ORDER BY p.active DESC,lower(p.name),p.id
+    `).bind(actor.supplier),
+    db.prepare(`
+      SELECT s.id,s.product,p.name AS "productName",s.quantity,s.sellUnitPaise,s.supplierUnitPaise,
+        s.soldOn,s.recordedAt,s.voidedAt,s.voidReason
+      FROM supplement_sales s JOIN supplement_products p ON p.id=s.product
+      WHERE p.supplier=? ORDER BY s.recordedAt DESC,s.id DESC LIMIT 500
+    `).bind(actor.supplier),
+    db.prepare("SELECT id,amountPaise,paidOn,method,note,recordedAt,voidedAt,voidReason FROM supplement_settlements WHERE supplier=? ORDER BY recordedAt DESC,id DESC LIMIT 500").bind(actor.supplier),
+    db.prepare(`
+      SELECT m.id,m.product,p.name AS "productName",m.kind,m.delta,m.note,m.recordedAt
+      FROM supplement_stock_movements m JOIN supplement_products p ON p.id=m.product
+      WHERE p.supplier=? ORDER BY m.recordedAt DESC,m.id DESC LIMIT 500
+    `).bind(actor.supplier),
+    db.prepare(`
+      SELECT
+        COALESCE((SELECT sum(s.quantity) FROM supplement_sales s JOIN supplement_products p ON p.id=s.product WHERE p.supplier=? AND s.voidedAt IS NULL),0) AS "soldUnits",
+        COALESCE((SELECT sum(s.quantity*s.sellUnitPaise) FROM supplement_sales s JOIN supplement_products p ON p.id=s.product WHERE p.supplier=? AND s.voidedAt IS NULL),0) AS "revenuePaise",
+        COALESCE((SELECT sum(s.quantity*s.supplierUnitPaise) FROM supplement_sales s JOIN supplement_products p ON p.id=s.product WHERE p.supplier=? AND s.voidedAt IS NULL),0) AS "supplierEarnedPaise",
+        COALESCE((SELECT sum(amountPaise) FROM supplement_settlements WHERE supplier=? AND voidedAt IS NULL),0) AS "paidPaise"
+    `).bind(actor.supplier,actor.supplier,actor.supplier,actor.supplier),
+  ]);
+  const total = totals.results[0] as Record<string, string | number>;
+  const revenuePaise = Number(total.revenuePaise);
+  const supplierEarnedPaise = Number(total.supplierEarnedPaise);
+  const paidPaise = Number(total.paidPaise);
+  return {
+    role: actor.role,
+    supplierName: (supplier.results[0] as { name: string } | undefined)?.name ?? "Supplier",
+    products: products.results as SupplementProduct[],
+    sales: sales.results as SupplementSale[],
+    settlements: settlements.results as SupplementSettlement[],
+    movements: movements.results as StockMovement[],
+    summary: {
+      soldUnits: Number(total.soldUnits), revenuePaise, supplierEarnedPaise,
+      commissionPaise: revenuePaise - supplierEarnedPaise,
+      paidPaise, payablePaise: supplierEarnedPaise - paidPaise,
+    },
+  };
+}

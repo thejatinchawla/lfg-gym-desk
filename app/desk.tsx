@@ -211,7 +211,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     [last, setLast] = useState<Entry | null>(null);
   const [newMemberPhoto, setNewMemberPhoto] = useState<File | null>(null);
   const [attendanceSource, setAttendanceSource] = useState("manual");
-  const [termStart, setTermStart] = useState(""),
+  const [termStartInput, setTermStart] = useState(""),
     [plan, setPlan] = useState(plans[0].id),
     [newRole, setNewRole] = useState<MemberRole>("member");
   const pending = useRef(false),
@@ -348,7 +348,6 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   useEffect(() => {
     if (!memberPageId && panel?.kind === "profile" && panel.member?.id) {
       router.push(`/members/${panel.member.id}`);
-      setPanel(null);
     }
   }, [memberPageId, panel, router]);
   const profileSync = profile && desk?.deviceSync?.[profile.id];
@@ -358,12 +357,12 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   const paymentBalancePaise = panel?.termId && paymentPlanId
     ? Math.max(0, (paymentTerm ? termPricePaise(paymentTerm) : newTermPricePaise(paymentPlanId, today)) - paidPaise(panel.termId, payments))
     : null;
-  useEffect(() => {
-    if (memberPageId && panel?.kind === "term" && !termStart && desk) {
-      const end = desk.terms.filter((term) => term.member === memberPageId).map((term) => term.end).sort().pop();
-      setTermStart(end && end > desk.today ? end : desk.today);
-    }
-  }, [memberPageId, panel?.kind, termStart, desk]);
+  const latestTermEnd = memberPageId && panel?.kind === "term" && desk
+    ? desk.terms.filter((term) => term.member === memberPageId).map((term) => term.end).sort().pop()
+    : undefined;
+  const termStart = termStartInput || (memberPageId && panel?.kind === "term" && desk
+    ? latestTermEnd && latestTermEnd > desk.today ? latestTermEnd : desk.today
+    : "");
   const resumeMessage = (member: Member) => {
     const next = membership({ ...member, paused: 0 }, terms, payments, today, paidTermIds);
     if (next === "Payment due") return "Member resumed. Access stays blocked until the listed or agreed price is paid.";
@@ -588,6 +587,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 {t.name}
               </button>
             ))}
+          {role === "owner" && <Link href="/supplements">Supplements</Link>}
         </nav>
         <div className="aside-foot">
           <span className="dot" /> Front desk{" "}
@@ -1045,7 +1045,9 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     action: panel.kind,
                     name: f.get("name"),
                     phone: f.get("phone"),
+                    birthDate: f.get("birthDate"),
                     whatsappOptIn: f.get("whatsappOptIn") === "on",
+                    birthdayOptIn: f.get("birthdayOptIn") === "on",
                     memberRole: role === "owner" ? f.get("memberRole") : profile?.role ?? "member",
                     member: profile?.id,
                   },
@@ -1055,7 +1057,9 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       id: r.id,
                       name: String(f.get("name")),
                       phone: String(f.get("phone")),
+                      birthDate: String(f.get("birthDate")) || null,
                       whatsappOptIn: f.get("whatsappOptIn") === "on" ? 1 : 0,
+                      birthdayOptIn: f.get("birthdayOptIn") === "on" ? 1 : 0,
                       role: memberRole,
                       paused: profile?.paused || 0,
                       archivedAt: null,
@@ -1101,9 +1105,17 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   defaultValue={profile?.phone}
                 />
               </label>
+              <label>
+                Date of birth (optional)
+                <input type="date" name="birthDate" max={desk.today} defaultValue={profile?.birthDate ?? ""} />
+              </label>
               <label className="checkbox-label">
                 <input type="checkbox" name="whatsappOptIn" defaultChecked={Boolean(profile?.whatsappOptIn)} />
                 Member agrees to receive a WhatsApp welcome after the first subscription is fully paid
+              </label>
+              <label className="checkbox-label">
+                <input type="checkbox" name="birthdayOptIn" defaultChecked={Boolean(profile?.birthdayOptIn)} />
+                Member agrees to receive an annual WhatsApp birthday wish
               </label>
               {panel.kind === "create" && <label>
                 Client photo (optional)
@@ -1146,6 +1158,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 Reader ID <b>{profile.id}</b>
                 {" · " + memberRoleLabels[profile.role]}
                 {profile.phone && " · " + profile.phone}
+                {profile.birthDate && " · Born " + dateLabel(profile.birthDate)}
               </p>
               {canManageMembers && !profile.archivedAt && <MemberPhotoCapture member={profile} onSaved={load} />}
                 </div>

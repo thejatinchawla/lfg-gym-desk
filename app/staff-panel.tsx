@@ -16,6 +16,11 @@ export default function StaffPanel() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [whatsappTest, setWhatsappTest] = useState<{
+    configured: boolean;
+    ownerReady: boolean;
+    attempt: { status: string; sentAt: string | null; error: string | null } | null;
+  } | null>(null);
 
   async function refresh() {
     const res = await fetch("/api/admin", { cache: "no-store" });
@@ -24,6 +29,12 @@ export default function StaffPanel() {
   }
   useEffect(() => {
     void refresh().then(setStaff).catch((e) => setError(e.message));
+    void fetch("/api/whatsapp-test", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not load WhatsApp test status.");
+        setWhatsappTest(await response.json());
+      })
+      .catch((e) => setError(e.message));
   }, []);
 
   return (
@@ -174,6 +185,34 @@ export default function StaffPanel() {
           ))}
         </section>
       </div>
+      <section className="card pad">
+        <h2>WhatsApp welcome test</h2>
+        <p>Send the approved welcome template once to Jatin Chawla (LFG-001). This test does not change subscriptions or the member’s welcome history.</p>
+        {whatsappTest?.attempt ? (
+          <p role="status">Test {whatsappTest.attempt.status}{whatsappTest.attempt.sentAt ? ` on ${new Date(whatsappTest.attempt.sentAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}` : ""}.
+            {whatsappTest.attempt.error ? ` ${whatsappTest.attempt.error}` : ""}</p>
+        ) : <p>{whatsappTest?.configured ? "WhatsApp is configured." : "Configure the WhatsApp Cloud API and approved welcome template before sending."}</p>}
+        <button className="primary" disabled={busy || !whatsappTest?.configured || !whatsappTest?.ownerReady || Boolean(whatsappTest?.attempt)}
+          onClick={async () => {
+            setBusy(true);
+            setError("");
+            setMessage("");
+            try {
+              const response = await fetch("/api/whatsapp-test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member: 1 }) });
+              const body = await response.json() as { result?: string; error?: string };
+              if (!response.ok) throw new Error(body.error || `WhatsApp test ${body.result || "failed"}.`);
+              setMessage("WhatsApp test accepted by Meta for LFG-001.");
+            } catch (cause) {
+              setError(cause instanceof Error ? cause.message : "Could not send WhatsApp test.");
+            } finally {
+              const status = await fetch("/api/whatsapp-test", { cache: "no-store" }).catch(() => null);
+              if (status?.ok) setWhatsappTest(await status.json());
+              setBusy(false);
+            }
+          }}>
+          Send test to LFG-001
+        </button>
+      </section>
       <section className="card pad">
         <h2>Backup &amp; recovery</h2>
         <p>

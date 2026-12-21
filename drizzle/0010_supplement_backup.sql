@@ -1,0 +1,11 @@
+ALTER TABLE members ADD COLUMN birthDate text;
+ALTER TABLE members ADD COLUMN whatsappOptIn integer NOT NULL DEFAULT 0;
+ALTER TABLE members ADD COLUMN birthdayOptIn integer NOT NULL DEFAULT 0;
+CREATE TABLE whatsapp_welcomes (member integer PRIMARY KEY NOT NULL REFERENCES members(id), status text NOT NULL, attemptedAt text, sentAt text, providerId text, error text);
+CREATE TABLE whatsapp_birthdays (member integer NOT NULL REFERENCES members(id), birthdayYear integer NOT NULL, status text NOT NULL, attemptedAt text, sentAt text, providerId text, error text, PRIMARY KEY (member,birthdayYear));
+CREATE TABLE whatsapp_tests (member integer PRIMARY KEY NOT NULL REFERENCES members(id), status text NOT NULL, attemptedAt text, sentAt text, providerId text, error text);
+CREATE TABLE supplement_suppliers (id text PRIMARY KEY NOT NULL, name text NOT NULL, loginEmail text NOT NULL, active integer NOT NULL);
+CREATE TABLE supplement_products (id text PRIMARY KEY NOT NULL, supplier text NOT NULL REFERENCES supplement_suppliers(id), name text NOT NULL, sku text, sellPricePaise integer NOT NULL, supplierPricePaise integer NOT NULL, active integer NOT NULL, createdAt text NOT NULL);
+CREATE TABLE supplement_stock_movements (id text PRIMARY KEY NOT NULL, product text NOT NULL REFERENCES supplement_products(id), kind text NOT NULL, delta integer NOT NULL, note text NOT NULL, recordedAt text NOT NULL, recordedBy text NOT NULL);
+CREATE TABLE supplement_sales (id text PRIMARY KEY NOT NULL, product text NOT NULL REFERENCES supplement_products(id), quantity integer NOT NULL, sellUnitPaise integer NOT NULL, supplierUnitPaise integer NOT NULL, soldOn text NOT NULL, recordedAt text NOT NULL, recordedBy text NOT NULL, voidedAt text, voidReason text);
+CREATE TABLE supplement_settlements (id text PRIMARY KEY NOT NULL, supplier text NOT NULL REFERENCES supplement_suppliers(id), amountPaise integer NOT NULL, paidOn text NOT NULL, method text NOT NULL, note text NOT NULL, recordedAt text NOT NULL, recordedBy text NOT NULL, voidedAt text, voidReason text);

@@ -17,11 +17,35 @@ An internal front desk for Lucky’s Fitness Gym in Boisar. The Vercel app uses 
 
 New subscriptions use these prices (weights / weights + cardio): 1 month ₹1,000 / ₹1,200; 3 months ₹2,800 / ₹3,200; 6 months ₹4,000 / ₹4,500; 12 months ₹6,000 / ₹6,500. The 12-month weights + cardio plan is ₹6,000 for subscriptions sold through 31 December 2026 as the Christmas–New Year offer. The price is saved when the subscription is created, so existing balances and discounts do not change when prices change. Assigning a plan records access dates; payment of the full listed or agreed discounted price is required before a paying member receives access. Record fees from the member’s subscription history. The Finance tab shows recorded receipts. Only the software owner can assign or change a free access role. These member roles do not grant software sign-in permissions. Free access roles cannot receive new subscriptions or fee records; any earlier history remains visible. Pausing access blocks their K30 fingerprint on the next successful sync. The app stores no biometric templates.
 
+## Protein World supplements
+
+Open **Supplements** from the owner sidebar. Add each product with an optional image, its usual selling price, and the amount owed to Protein World per unit, then record stock received. Record sales with the actual prices charged; each sale reduces remaining stock and increases the supplier payable balance. The difference between selling value and supplier amount is the gym's commission. Record payments only after paying Protein World; the payable card then falls by that amount. Incorrect sales and payments can be corrected with a reason, while their original entries remain visible in history.
+
+The owner can edit products, record receipts, returns, counted stock adjustments, sales, and supplier payments. The supplier email `yadnesh@proteinworld.com` is set by `supabase/migrations/20261222000000_protein_world_supplier_email.sql` and can view the stock, sales, payments, and totals after signing in with its Supabase Auth account. It cannot change records. The catalog starts empty, so enter current products and opening stock through the page. Current payable is calculated from recorded sales and payments; it is not initialized to ₹10,000.
+
+The server API enforces owner-only writes. Supplier records use the same private database gateway as the rest of Gym Desk and cannot be queried directly with a browser Supabase key.
+
 ## WhatsApp welcome
 
 After applying `supabase/migrations/20261216030000_whatsapp_welcome.sql`, configure the private server variables `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_VERSION`, and `WHATSAPP_TEMPLATE_NAME`. Set `WHATSAPP_TEMPLATE_LANGUAGE` if the approved template does not use `en_US`. The template must have one body text parameter for the member's name. For example, submit this body for approval under the template name you configure: “Hi {{1}}, welcome to Lucky's Fitness Gym! Your membership is confirmed. We're excited to see you at the gym.”
 
 Staff must record the member's agreement to receive the WhatsApp welcome on the member form and enter a 10-digit Indian mobile number (with optional `+91`). Gym Desk sends the approved template once when the first subscription reaches the full listed or agreed price, including when a partial payment is completed later or the agreed discounted amount is marked fully paid. Renewals do not send another welcome. A WhatsApp API failure does not undo a saved payment; the payment screen reports the failure and the `whatsapp_welcomes` table stores it for investigation. The send is skipped until all server variables are configured.
+
+The owner can send a one-time test of that same template to Jatin Chawla (LFG-001) from **Staff & backup**. Apply the `20261219000000_whatsapp_birthdays.sql` migration before using this test; it creates `whatsapp_tests` so repeated requests cannot send duplicate test messages. The test does not affect the member's subscription or welcome record. Meta accepting the request is reported as a successful send attempt; delivery still depends on Meta and the recipient's WhatsApp account.
+
+## WhatsApp birthday wishes
+
+Apply `supabase/migrations/20261219000000_whatsapp_birthdays.sql` before deploying this version. Staff can record an optional date of birth and separate birthday WhatsApp consent on each member form. Existing welcome consent does not enroll a member in birthday messages. Only current, unarchived members with birthday consent, a valid Indian mobile number, and a date of birth are eligible.
+
+Set the private server variables `WHATSAPP_BIRTHDAY_TEMPLATE_NAME` and `CRON_SECRET` in Vercel, alongside the WhatsApp access token, phone number ID, and API version used for welcomes. The approved birthday template needs one body text parameter for the member name. For example: “Happy birthday, {{1}}! Wishing you a wonderful day from Lucky's Fitness Gym.” Set `WHATSAPP_BIRTHDAY_TEMPLATE_LANGUAGE` if it does not use `en_US`.
+
+The Vercel job calls `/api/birthdays` daily at 09:00 India time (03:30 UTC) with `CRON_SECRET` as a bearer token. The app uses the India calendar date and records one attempt per member per birthday year in `whatsapp_birthdays`; repeat job calls do not send duplicates. Failed attempts stay in that table for investigation and are not automatically retried, because a WhatsApp timeout can leave the delivery outcome uncertain. Members born on 29 February receive wishes on 29 February in leap years.
+
+### WhatsApp MCP control
+
+The local [WhatsApp MCP server](mcp/whatsapp.ts) uses this app's existing Meta Cloud API and Supabase gateway. It offers tools to check configuration and send history, list members' WhatsApp consent, record a member's explicit consent choice, attempt an eligible first-payment welcome, run today's birthday wishes, and send the one-time owner test. The send tools use the same eligibility and duplicate-prevention records as the app. They do not provide a general chat inbox or arbitrary marketing sends.
+
+Codex can load this checkout's local `.codex/config.toml` entry when the project is trusted. The file is ignored by Git and points to `node node_modules/tsx/dist/cli.mjs mcp/whatsapp.ts` with this repository as `cwd`. Restart Codex after adding or changing an MCP server. The configuration prompts before write tools. For another checkout, create a project-scoped `.codex/config.toml` with its own absolute paths. The MCP process loads the ignored `.env.local`; set the WhatsApp variables described above to enable actual sends. Keep `SUPABASE_GATEWAY_TOKEN` and Meta credentials out of MCP tool arguments and committed files.
 
 ## Local development
 

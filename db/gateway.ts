@@ -19,7 +19,21 @@ const columnNames: Record<string, string> = {
   photoupdatedat: "photoUpdatedAt",
   imagebase64: "imageBase64",
   whatsappoptin: "whatsappOptIn",
+  birthdayoptin: "birthdayOptIn",
+  birthdate: "birthDate",
+  birthdayyear: "birthdayYear",
+  attemptedat: "attemptedAt",
+  sentat: "sentAt",
+  providerid: "providerId",
   updatedat: "updatedAt",
+  loginemail: "loginEmail",
+  sellpricepaise: "sellPricePaise",
+  supplierpricepaise: "supplierPricePaise",
+  sellunitpaise: "sellUnitPaise",
+  supplierunitpaise: "supplierUnitPaise",
+  soldon: "soldOn",
+  voidedat: "voidedAt",
+  voidreason: "voidReason",
 };
 
 function convertRow(row: Record<string, unknown>) {

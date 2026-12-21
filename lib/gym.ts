@@ -24,7 +24,9 @@ export type Member = {
   id: number;
   name: string;
   phone: string;
+  birthDate: string | null;
   whatsappOptIn: number;
+  birthdayOptIn: number;
   role: MemberRole;
   paused: number;
   archivedAt: string | null;

@@ -20,8 +20,8 @@ export async function GET() {
   const [members, terms, entries, payments] = await db.batch([
     db.prepare(
       actor.role === "finance"
-        ? "SELECT m.id,m.name,'' AS phone,0 AS whatsappOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,NULL AS photoUpdatedAt FROM members m ORDER BY lower(m.name)"
-        : "SELECT m.id,m.name,m.phone,m.whatsappOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,(SELECT updatedAt FROM member_photos WHERE member=m.id) AS photoUpdatedAt FROM members m ORDER BY lower(m.name)",
+        ? "SELECT m.id,m.name,'' AS phone,NULL AS birthDate,0 AS whatsappOptIn,0 AS birthdayOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,NULL AS photoUpdatedAt FROM members m ORDER BY lower(m.name)"
+        : "SELECT m.id,m.name,m.phone,m.birthDate,m.whatsappOptIn,m.birthdayOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,(SELECT updatedAt FROM member_photos WHERE member=m.id) AS photoUpdatedAt FROM members m ORDER BY lower(m.name)",
     ),
     db.prepare("SELECT * FROM terms ORDER BY start DESC, id"),
     db.prepare(
@@ -109,7 +109,9 @@ export async function POST(request: Request) {
   if (b.action === "create" || b.action === "edit") {
     const name = typeof b.name === "string" ? b.name.trim() : "";
     const phone = typeof b.phone === "string" ? b.phone.trim() : "";
+    const birthDate = typeof b.birthDate === "string" && b.birthDate.trim() ? b.birthDate.trim() : null;
     const whatsappOptIn = b.whatsappOptIn === true;
+    const birthdayOptIn = b.birthdayOptIn === true;
     const memberRole = b.memberRole;
     if (
       !name ||
@@ -120,8 +122,15 @@ export async function POST(request: Request) {
       return error(
         "Enter a member name and a valid phone number, or leave phone blank.",
       );
-    if (whatsappOptIn && !/^(?:\+?91[ -]?)?[6-9]\d{9}$/.test(phone.replace(/[() -]/g, "")))
-      return error("Enter a 10-digit Indian mobile number to enable WhatsApp welcomes.");
+    if ((whatsappOptIn || birthdayOptIn) && !/^(?:\+?91[ -]?)?[6-9]\d{9}$/.test(phone.replace(/[() -]/g, "")))
+      return error("Enter a 10-digit Indian mobile number to enable WhatsApp messages.");
+    if (birthdayOptIn && !birthDate)
+      return error("Enter a date of birth to enable birthday wishes.");
+    if (birthDate && (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate) ||
+      !Number.isFinite(Date.parse(`${birthDate}T00:00:00Z`)) ||
+      new Date(`${birthDate}T00:00:00Z`).toISOString().slice(0, 10) !== birthDate ||
+      birthDate > gymDay() || birthDate < "1900-01-01"))
+      return error("Enter a valid date of birth between 1900 and today.");
     if (!memberRoles.some((role) => role === memberRole))
       return error("Choose a valid access role.");
     if (actor.role !== "owner") {
@@ -153,8 +162,8 @@ export async function POST(request: Request) {
         if (readerId > 2147483647) return error("No reader IDs are available.", 409);
         const pendingDeletion = await db.prepare("SELECT 1 FROM k30_pending_deletions WHERE readerId=?").bind(readerId).first();
         if (pendingDeletion) return error(`${memberCode(readerId)} is still being removed from the K30. Try again after the next bridge sync.`, 409);
-        await db.prepare("INSERT INTO members (id,name,phone,whatsappOptIn,role,createKey) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING")
-          .bind(readerId, name, phone, Number(whatsappOptIn), memberRole, b.key).run();
+        await db.prepare("INSERT INTO members (id,name,phone,birthDate,whatsappOptIn,birthdayOptIn,role,createKey) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING")
+          .bind(readerId, name, phone, birthDate, Number(whatsappOptIn), Number(birthdayOptIn), memberRole, b.key).run();
         const created = await db.prepare("SELECT id FROM members WHERE createKey=?").bind(b.key).first<{ id: number }>();
         if (created) return reply(created);
       }
@@ -163,12 +172,12 @@ export async function POST(request: Request) {
     const row = await db
       .prepare(
         actor.role === "owner"
-          ? "UPDATE members SET name=?, phone=?, whatsappOptIn=?, role=? WHERE id=? AND archivedAt IS NULL RETURNING id"
-          : "UPDATE members SET name=?, phone=?, whatsappOptIn=? WHERE id=? AND role=? AND archivedAt IS NULL RETURNING id",
+          ? "UPDATE members SET name=?, phone=?, birthDate=?, whatsappOptIn=?, birthdayOptIn=?, role=? WHERE id=? AND archivedAt IS NULL RETURNING id"
+          : "UPDATE members SET name=?, phone=?, birthDate=?, whatsappOptIn=?, birthdayOptIn=? WHERE id=? AND role=? AND archivedAt IS NULL RETURNING id",
       )
       .bind(...(actor.role === "owner"
-        ? [name, phone, Number(whatsappOptIn), memberRole, id]
-        : [name, phone, Number(whatsappOptIn), id, memberRole]))
+        ? [name, phone, birthDate, Number(whatsappOptIn), Number(birthdayOptIn), memberRole, id]
+        : [name, phone, birthDate, Number(whatsappOptIn), Number(birthdayOptIn), id, memberRole]))
       .first();
     return row ? reply(row) : error("Member not found.", 404);
   }

@@ -11,6 +11,8 @@ export const members = sqliteTable("members", {
   createKey: text().unique(),
   name: text().notNull(),
   phone: text().notNull().default(""),
+  birthDate: text(),
+  birthdayOptIn: integer().notNull().default(0),
   role: text().notNull().default("member"),
   paused: integer().notNull().default(0),
   archivedAt: text(),
