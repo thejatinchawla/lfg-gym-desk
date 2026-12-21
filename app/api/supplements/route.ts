@@ -86,18 +86,20 @@ export async function POST(request: Request) {
     const recipientType = body.recipientType === "me" || body.recipientType === "family" ? body.recipientType : null;
     const recipientName = typeof body.recipientName === "string" ? body.recipientName.trim() : "";
     if (!uuid(body.productId) || !quantity(body.quantity) || !money(body.sellUnitPaise) ||
-        !money(body.supplierUnitPaise) || !kind || recipientName.length > 80 ||
+        !kind || recipientName.length > 80 ||
+        (kind === "sale" && !money(body.supplierUnitPaise)) ||
         (kind === "sale" && (Number(body.sellUnitPaise) < Number(body.supplierUnitPaise) || body.recipientType || recipientName)) ||
-        (kind === "free" && (Number(body.sellUnitPaise) !== 0 || !recipientType)))
+        (kind === "free" && (Number(body.sellUnitPaise) !== 0 || !recipientType || !recipientName)))
       return error("Enter a valid quantity, sale type, recipient, and unit prices.");
     const inserted = await db.prepare(`
       INSERT INTO supplement_sales (id,product,quantity,sellUnitPaise,supplierUnitPaise,kind,recipientType,recipientName,soldOn,recordedAt,recordedBy)
-      SELECT ?,p.id,?,?,?,?,?,?,?,?,? FROM supplement_products p
+      SELECT ?,p.id,?,?,CASE WHEN ?='free' THEN p.supplierPricePaise ELSE ? END,?,?,?,?,?,?
+      FROM supplement_products p
       WHERE p.id=? AND p.supplier=? AND p.active=1 AND
         COALESCE((SELECT sum(delta) FROM supplement_stock_movements WHERE product=p.id),0)
         - COALESCE((SELECT sum(quantity) FROM supplement_sales WHERE product=p.id AND voidedAt IS NULL),0) >= ?
       RETURNING id
-    `).bind(id,body.quantity,body.sellUnitPaise,body.supplierUnitPaise,kind,
+    `).bind(id,body.quantity,body.sellUnitPaise,kind,body.supplierUnitPaise ?? 0,kind,
       kind === "free" ? recipientType : null,kind === "free" ? recipientName || null : null,gymDay(),now,
       actor.user.email,body.productId,supplierId,body.quantity).first();
     return inserted ? reply({ id }) : error("Product unavailable or insufficient stock.", 409);
