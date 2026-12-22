@@ -6,6 +6,7 @@ Windows only: template backups are encrypted to the current Windows user with DP
 import argparse
 import base64
 import json
+import msvcrt
 import os
 from pathlib import Path
 import sys
@@ -21,8 +22,26 @@ from zk.finger import Finger
 
 
 STORE = Path(__file__).resolve().parents[2] / ".k30-private" / "fingerprints.dpapi"
+LOCK = STORE.with_name("fingerprint-bridge.lock")
 DPAPI_NO_UI = 0x1
 LAST_STATUS = {}
+
+
+def acquire_single_instance():
+    """Keep only one process connected to this K30 from this installation."""
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    handle = LOCK.open("a+b")
+    try:
+        handle.seek(0)
+        if not handle.read(1):
+            handle.write(b"0")
+            handle.flush()
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError as error:
+        handle.close()
+        raise RuntimeError("Another K30 fingerprint bridge is already running from this installation.") from error
+    return handle
 
 
 def call_api(url, serial, token, site_token, body):
@@ -297,6 +316,10 @@ def main():
     site_token = os.environ.get("K30_SITES_TOKEN", "")
     if not serial or len(token) < 32:
         parser.error("Set K30_DEVICE_SERIAL and K30_BRIDGE_TOKEN.")
+    try:
+        single_instance = acquire_single_instance()
+    except RuntimeError as error:
+        parser.error(str(error))
     while True:
         try:
             sync_once(args, serial, token, site_token)

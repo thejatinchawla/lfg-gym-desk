@@ -225,6 +225,10 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   const [message, setMessage] = useState(""),
     [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
+  const [fingerprintWarning, setFingerprintWarning] = useState<Member | null>(null);
+  const [arrivalEvents, setArrivalEvents] = useState<Entry[] | null>(null);
+  const [arrivalHighlight, setArrivalHighlight] = useState<Entry | null>(null);
+  const [arrivalError, setArrivalError] = useState(false);
   const [readerId, setReaderId] = useState(""),
     [last, setLast] = useState<Entry | null>(null);
   const [newMemberPhoto, setNewMemberPhoto] = useState<File | null>(null);
@@ -251,13 +255,55 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     };
     refresh();
     window.addEventListener("focus", refresh);
-    const timer = setInterval(refresh, 60000);
+    const timer = setInterval(refresh, !memberPageId && tab === "Overview" ? 15000 : 60000);
     return () => {
       live = false;
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, []);
+  }, [memberPageId, tab]);
+  useEffect(() => {
+    if (memberPageId || tab !== "Overview") return;
+    let live = true;
+    let inFlight = false;
+    let newestId: string | null | undefined;
+    const controller = new AbortController();
+    const refreshArrivals = async () => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+      try {
+        const response = await fetch("/api/arrivals", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("Could not check new arrivals.");
+        const result = await response.json() as { entries: Entry[] };
+        if (!live) return;
+        const newest = result.entries[0];
+        if (newestId !== undefined && newest && newest.id !== newestId && Date.now() - Date.parse(newest.at) < 120000) {
+          setArrivalHighlight(newest);
+        }
+        newestId = newest?.id ?? null;
+        setArrivalEvents(result.entries);
+        setArrivalError(false);
+      } catch {
+        if (live && !controller.signal.aborted) setArrivalError(true);
+      } finally {
+        inFlight = false;
+      }
+    };
+    void refreshArrivals();
+    const timer = setInterval(() => void refreshArrivals(), 2000);
+    document.addEventListener("visibilitychange", refreshArrivals);
+    return () => {
+      live = false;
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshArrivals);
+    };
+  }, [memberPageId, tab]);
+  useEffect(() => {
+    if (!arrivalHighlight) return;
+    const timer = setTimeout(() => setArrivalHighlight(null), 12000);
+    return () => clearTimeout(timer);
+  }, [arrivalHighlight]);
   useEffect(() => {
     if (panel?.kind !== "enroll") return;
     let live = true;
@@ -272,6 +318,9 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     return () => { live = false; clearInterval(timer); };
   }, [panel?.kind, panel?.member?.id]);
   function go(next: Tab) {
+    setArrivalEvents(null);
+    setArrivalHighlight(null);
+    setArrivalError(false);
     setAttendanceSource("manual");
     setTab(next);
     setSearch("");
@@ -341,6 +390,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   const status = (m: Member) => membership(m, terms, payments, today, paidTermIds);
   const pendingTerms = (m: Member) =>
     m.archivedAt || feeExempt(m.role) ? [] : terms.filter((t) => t.member === m.id && !termSettled(t, payments, paidTermIds));
+  const needsFingerprintWarning = (m: Member) => pendingTerms(m).length > 0;
   const outstanding = terms.filter((t) => {
     const member = members.find((m) => m.id === t.member);
     return member && !member.archivedAt && !feeExempt(member.role) && !termSettled(t, payments, paidTermIds);
@@ -353,6 +403,8 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
       (e.source === "k30" && e.decision === "Recorded"),
   );
   const todays = visits.filter((e) => e.day === today);
+  const recentArrivals = arrivalEvents ?? todays.slice(0, 8);
+  const highlightedMember = members.find((member) => member.id === arrivalHighlight?.readerId);
   const active = currentMembers.filter((m) =>
     ["Active", "Free access"].includes(status(m)),
   ).length;
@@ -727,6 +779,49 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       </button>
                     ))}
                   </section>
+                  {arrivalHighlight && (
+                    <section className="arrival-highlight" role="status">
+                      {highlightedMember ? <MemberPortrait member={highlightedMember} /> : <span className="avatar" aria-hidden="true">?</span>}
+                      <div className="arrival-highlight-details">
+                        <span className="kicker">Just checked in</span>
+                        <h2>{highlightedMember?.name ?? arrivalHighlight.name}</h2>
+                        <p>{memberCode(arrivalHighlight.readerId)}{highlightedMember?.phone ? ` · ${highlightedMember.phone}` : ""} · {timeLabel(arrivalHighlight.at)}</p>
+                        {highlightedMember && <button className="plain" onClick={() => open({ kind: "profile", member: highlightedMember })}>View member profile</button>}
+                      </div>
+                      <button className="icon" aria-label="Dismiss new check-in" onClick={() => setArrivalHighlight(null)}><X size={18} /></button>
+                    </section>
+                  )}
+                  <section className="card arrivals-card">
+                    <div className="row pad">
+                      <div>
+                        <h2>Today’s arrivals</h2>
+                        <p>{arrivalError ? "Live updates paused. Retrying…" : "Members who checked in today"}</p>
+                      </div>
+                      {navAction("View attendance", () => go("Attendance"))}
+                    </div>
+                    {recentArrivals.length ? (
+                      <div className="arrival-list">
+                        {recentArrivals.map((entry) => {
+                          const member = members.find((item) => item.id === entry.readerId);
+                          return (
+                            <div className="arrival" key={entry.id}>
+                              {member ? <MemberPortrait member={member} small /> : <span className="avatar" aria-hidden="true">?</span>}
+                              <div className="arrival-details">
+                                {member
+                                  ? <button className="plain" onClick={() => open({ kind: "profile", member })}>{member.name}</button>
+                                  : <strong>{entry.name}</strong>}
+                                <small>{memberCode(entry.readerId)}{member?.phone ? ` · ${member.phone}` : ""}</small>
+                              </div>
+                              <div className="arrival-meta">
+                                <strong>{timeLabel(entry.at)}</strong>
+                                <small>{entry.source === "k30" ? "K30 Pro" : "Staff check-in"}</small>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : <Empty title="No check-ins today">New arrivals will appear here after a check-in is recorded.</Empty>}
+                  </section>
                   <div className="split">
                     <section className="card chart">
                       <div className="row">
@@ -787,13 +882,6 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       </button>
                     </section>
                   </div>
-                  <section className="card">
-                    <div className="row pad">
-                      <h2>Latest check-ins</h2>
-                      {navAction("Attendance", () => go("Attendance"))}
-                    </div>
-                    {eventList(visits.slice(0, 5))}
-                  </section>
                 </>
               )}
               {tab === "Staff & backup" && role === "owner" && <StaffPanel />}
@@ -1018,6 +1106,20 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
       </main>}
       {memberPageId && !desk && <main className="member-workspace"><p>Loading member record…</p></main>}
       {memberPageId && desk && !profile && <main className="member-workspace"><h1>Member not found</h1><p>This member may have been deleted.</p><Link href="/">Back to Gym Desk</Link></main>}
+      {fingerprintWarning && (
+        <Dialog title="Membership fee pending" close={() => setFingerprintWarning(null)}>
+          <p>{fingerprintWarning.name} has not paid the full membership fee. You can enroll their fingerprint now, but door access will remain blocked until the subscription is fully paid and active.</p>
+          <p>The K30 bridge will keep an encrypted backup of the fingerprint and remove it from the terminal while access is blocked. It will restore the fingerprint on a successful sync once the subscription is paid and active.</p>
+          <div className="actions">
+            <button type="button" onClick={() => setFingerprintWarning(null)}>Cancel</button>
+            <button type="button" className="primary" onClick={() => {
+              const member = fingerprintWarning;
+              setFingerprintWarning(null);
+              open({ kind: "enroll", member });
+            }}>Proceed to fingerprint setup</button>
+          </div>
+        </Dialog>
+      )}
       {panel && desk && (panel.kind !== "profile" || Boolean(memberPageId)) && (
         <Dialog
           page={Boolean(memberPageId)}
@@ -1071,8 +1173,8 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     name: f.get("name"),
                     phone: f.get("phone"),
                     birthDate: f.get("birthDate"),
-                    whatsappOptIn: f.get("whatsappOptIn") === "on",
-                    birthdayOptIn: f.get("birthdayOptIn") === "on",
+                    whatsappOptIn: Boolean(profile?.whatsappOptIn),
+                    birthdayOptIn: Boolean(profile?.birthdayOptIn),
                     memberRole: role === "owner" ? f.get("memberRole") : profile?.role ?? "member",
                     member: profile?.id,
                   },
@@ -1083,8 +1185,8 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       name: String(f.get("name")),
                       phone: String(f.get("phone")),
                       birthDate: String(f.get("birthDate")) || null,
-                      whatsappOptIn: f.get("whatsappOptIn") === "on" ? 1 : 0,
-                      birthdayOptIn: f.get("birthdayOptIn") === "on" ? 1 : 0,
+                      whatsappOptIn: profile?.whatsappOptIn || 0,
+                      birthdayOptIn: profile?.birthdayOptIn || 0,
                       role: memberRole,
                       paused: profile?.paused || 0,
                       archivedAt: null,
@@ -1134,14 +1236,6 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 Date of birth (optional)
                 <input type="date" name="birthDate" max={desk.today} defaultValue={profile?.birthDate ?? ""} />
               </label>
-              <label className="checkbox-label">
-                <input type="checkbox" name="whatsappOptIn" defaultChecked={Boolean(profile?.whatsappOptIn)} />
-                Member agrees to receive a WhatsApp welcome after the first subscription is fully paid
-              </label>
-              <label className="checkbox-label">
-                <input type="checkbox" name="birthdayOptIn" defaultChecked={Boolean(profile?.birthdayOptIn)} />
-                Member agrees to receive an annual WhatsApp birthday wish
-              </label>
               {panel.kind === "create" && <label>
                 Client photo (optional)
                 <input type="file" accept="image/*" capture="environment" onChange={(event) => setNewMemberPhoto(event.target.files?.[0] ?? null)} />
@@ -1162,7 +1256,6 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   ))}
                 </select>
               </label>
-              <p>Owner, trainer, and staff / employee have free access without a subscription. Pause access still blocks their fingerprint. Only the owner can change this role.</p>
               <button className="primary" disabled={busy}>
                 <UserPlus size={16} />
                 Save member
@@ -1193,7 +1286,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 <div className="member-card-heading"><span className="kicker">01 / ACCESS</span><h2>Fingerprint & door</h2></div>
               {!profile.archivedAt && (
                 <p>
-                  Fingerprint: <b>{profile.fingerprintEnrolled ? "Enrolled on K30" : "Waiting for enrollment"}</b>
+                  Fingerprint: <b>{profile.fingerprintEnrolled ? needsFingerprintWarning(profile) ? "Recorded; access blocked until payment" : "Enrolled on K30" : "Waiting for enrollment"}</b>
                   {profile.fingerprintCheckedAt && " · Last checked " + timeLabel(profile.fingerprintCheckedAt)}
                 </p>
               )}
@@ -1240,7 +1333,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   )}
                   {!profile.archivedAt &&
                     (feeExempt(profile.role) || terms.some((term) => term.member === profile.id)) && (
-                      <button onClick={() => open({ kind: "enroll", member: profile })}>
+                      <button onClick={() => needsFingerprintWarning(profile) ? setFingerprintWarning(profile) : open({ kind: "enroll", member: profile })}>
                         {profile.fingerprintEnrolled ? "View fingerprint setup" : "Set up fingerprint"}
                       </button>
                     )}
@@ -1435,10 +1528,12 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 <div className="enrollment-success" role="status">
                   <span className="success-tick"><Check size={35} strokeWidth={3} /></span>
                   <h3>Done</h3>
-                  <p>Fingerprint enrollment confirmed by the K30.</p>
+                  <p>{needsFingerprintWarning(profile)
+                    ? "Fingerprint recorded. The bridge keeps an encrypted backup and blocks door access until payment is complete."
+                    : "Fingerprint enrollment confirmed by the K30."}</p>
                   {status(profile) === "Scheduled" && <p>Access starts when the subscription begins.</p>}
                   {status(profile) === "Paused" && <p>Access remains paused.</p>}
-                  {status(profile) === "Payment due" && <p>Access stays blocked until the listed or agreed price is paid.</p>}
+                  {needsFingerprintWarning(profile) && <p>Access stays blocked until the listed or agreed price is paid.</p>}
                 </div>
               ) : (
                 <div className="enrollment-wait" role="status">
