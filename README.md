@@ -212,8 +212,9 @@ fingerprint bridge.
 This terminal accepted a paused member's fingerprint even after its per-user
 disabled flag was written and read back. The fingerprint bridge therefore
 removes the enrolled fingerprint templates for blocked members and restores
-them when access is allowed. It keeps an encrypted backup in
-`.k30-private/fingerprints.dpapi`, protected by Windows DPAPI for the Windows
+them when access is allowed. It keeps an encrypted backup at
+`K30_FINGERPRINT_STORE` (the Windows task uses `%LOCALAPPDATA%\LFG Gym Desk\k30\fingerprints.dpapi`),
+protected by Windows DPAPI for the Windows
 user running the bridge. Back up that encrypted file securely and run the
 bridge under the same Windows account to enable restoration. It is ignored by
 Git and must not be copied into a public repository.

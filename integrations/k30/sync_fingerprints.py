@@ -28,7 +28,8 @@ from zk import ZK, const
 from zk.finger import Finger
 
 
-STORE = Path(__file__).resolve().parents[2] / ".k30-private" / "fingerprints.dpapi"
+STORE = Path(os.environ.get("K30_FINGERPRINT_STORE") or
+             Path(__file__).resolve().parents[2] / ".k30-private" / "fingerprints.dpapi")
 LOCK = STORE.with_name("fingerprint-bridge.lock")
 DPAPI_NO_UI = 0x1
 LAST_STATUS = {}

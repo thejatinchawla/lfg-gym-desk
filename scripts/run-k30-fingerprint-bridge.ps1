@@ -26,6 +26,8 @@ foreach ($line in Get-Content -LiteralPath $appSettings) {
 if (-not $env:K30_BRIDGE_TOKEN -or -not $env:K30_DEVICE_SERIAL) {
   throw 'Missing K30 bridge credentials in .dev.vars.'
 }
+if (-not $env:LOCALAPPDATA) { throw 'LOCALAPPDATA is required for the encrypted fingerprint backup.' }
+$env:K30_FINGERPRINT_STORE = Join-Path $env:LOCALAPPDATA 'LFG Gym Desk\k30\fingerprints.dpapi'
 
 $target = if ($env:K30_APP_URL) { $env:K30_APP_URL } else { 'http://127.0.0.1:5173/api/k30' }
 & $python -u -B (Join-Path $repo 'integrations\k30\sync_fingerprints.py') `
