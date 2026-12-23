@@ -32,6 +32,7 @@ export type Member = {
   archivedAt: string | null;
   fingerprintEnrolled: number;
   fingerprintCheckedAt: string | null;
+  fingerprintResetPending?: boolean | number;
   photoUpdatedAt: string | null;
 };
 export const memberRoles = ["member", "owner", "trainer", "employee"] as const;

@@ -335,12 +335,12 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
           cache: "no-store", signal: controller.signal,
         });
         if (!response.ok) return;
-        const result = await response.json() as Pick<Member, "id" | "fingerprintEnrolled" | "fingerprintCheckedAt">;
+        const result = await response.json() as Pick<Member, "id" | "fingerprintEnrolled" | "fingerprintCheckedAt" | "fingerprintResetPending">;
         if (controller.signal.aborted) return;
         setDesk((current) => current && ({
           ...current,
           members: current.members.map((member) => member.id === result.id
-            ? { ...member, fingerprintEnrolled: result.fingerprintEnrolled, fingerprintCheckedAt: result.fingerprintCheckedAt }
+            ? { ...member, fingerprintEnrolled: result.fingerprintEnrolled, fingerprintCheckedAt: result.fingerprintCheckedAt, fingerprintResetPending: result.fingerprintResetPending }
             : member),
         }));
       } catch {
@@ -419,6 +419,16 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
       pending.current = false;
       setBusy(false);
     }
+  }
+  function replaceFingerprint(member: Member) {
+    if (!window.confirm(`Replace ${member.name}'s fingerprint? The K30 will remove the current finger before you enroll a new one. Door access will pause until the new finger is saved.`)) return;
+    void save<{ queued: boolean }>(
+      { action: "replaceFingerprint", member: member.id },
+      () => {
+        setPanel({ kind: "enroll", member: { ...member, fingerprintEnrolled: 0, fingerprintResetPending: 1 } });
+        setMessage("Removing the old fingerprint from the K30. Wait for confirmation before scanning the new finger.");
+      },
+    );
   }
   const today = desk?.today || "";
   const members = desk?.members || [],
@@ -1325,17 +1335,20 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 <div className="member-card-heading"><span className="kicker">01 / ACCESS</span><h2>Fingerprint & door</h2></div>
               {!profile.archivedAt && (
                 <p>
-                  Fingerprint: <b>{profile.fingerprintEnrolled ? needsFingerprintWarning(profile) ? "Recorded; access blocked until payment" : "Enrolled on K30" : "Waiting for enrollment"}</b>
+                  Fingerprint: <b>{profile.fingerprintResetPending ? "Removing old fingerprint" : profile.fingerprintEnrolled ? needsFingerprintWarning(profile) ? "Recorded; access blocked until payment" : "Enrolled on K30" : "Waiting for enrollment"}</b>
                   {profile.fingerprintCheckedAt && " · Last checked " + timeLabel(profile.fingerprintCheckedAt)}
                 </p>
               )}
               <div className="sync-state" role="status">
-                <strong>K30 sync: {profileSync?.state === "current" ? "Up to date"
+                <strong>K30 sync: {profile.fingerprintResetPending ? "Removing old fingerprint"
+                  : profileSync?.state === "current" ? "Up to date"
                   : profileSync?.state === "failed" ? "Failed"
                   : profileSync?.state === "pending" ? "Change pending"
                   : profileSync?.state === "unseen" ? "Waiting for device user"
                   : "Bridge unavailable"}</strong>
-                <small>{profileSync?.state === "failed"
+                <small>{profile.fingerprintResetPending
+                  ? "Wait for the bridge to confirm removal before enrolling the new finger."
+                  : profileSync?.state === "failed"
                   ? "Check the K30 bridge and retry the sync."
                   : profileSync?.state === "pending"
                     ? "The latest member access change has not been confirmed by the K30."
@@ -1376,6 +1389,11 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                         {profile.fingerprintEnrolled ? "View fingerprint setup" : "Set up fingerprint"}
                       </button>
                     )}
+                  {!profile.archivedAt && Boolean(profile.fingerprintEnrolled) && (
+                    <button disabled={busy || Boolean(profile.fingerprintResetPending)} onClick={() => replaceFingerprint(profile)}>
+                      Replace fingerprint
+                    </button>
+                  )}
                   {!profile.archivedAt && (
                     <button
                       disabled={busy}
@@ -1558,12 +1576,20 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
           )}
           {panel.kind === "enroll" && profile && (
             <div className="enrollment-flow">
-              <SetupSteps current={feeExempt(profile.role) ? 3 : 4} free={feeExempt(profile.role)} done={Boolean(profile.fingerprintEnrolled)} />
+              <SetupSteps current={feeExempt(profile.role) ? 3 : 4} free={feeExempt(profile.role)} done={Boolean(profile.fingerprintEnrolled) && !profile.fingerprintResetPending} />
               <p>
                 Use reader ID <strong>{profile.id}</strong> for {profile.name} on the K30 Pro.
                 Enroll their finger under this ID and follow the terminal prompts.
               </p>
-              {profile.fingerprintEnrolled ? (
+              {profile.fingerprintResetPending ? (
+                <div className="enrollment-wait" role="status">
+                  <span className="waiting-pulse" aria-hidden="true" />
+                  <div>
+                    <strong>Removing the old fingerprint on the K30</strong>
+                    <small>Wait until this message changes before enrolling the new finger under reader ID {profile.id}.</small>
+                  </div>
+                </div>
+              ) : profile.fingerprintEnrolled ? (
                 <div className="enrollment-success" role="status">
                   <span className="success-tick"><Check size={35} strokeWidth={3} /></span>
                   <h3>Done</h3>
@@ -1588,6 +1614,9 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 </div>
               )}
               <div className="actions">
+                {canManageMembers && Boolean(profile.fingerprintEnrolled) && !profile.fingerprintResetPending && (
+                  <button disabled={busy} onClick={() => replaceFingerprint(profile)}>Replace fingerprint</button>
+                )}
                 <button className="primary" onClick={() => setPanel({ kind: "profile", member: profile })}>
                   View member
                 </button>

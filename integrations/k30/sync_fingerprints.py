@@ -384,11 +384,16 @@ def apply_deletions(connection, users, store, args, serial, token, site_token):
         if args.reader_id and reader_id != args.reader_id:
             continue
         key = str(reader_id)
+        permission = call_api(args.url, serial, token, site_token, {
+            "action": "permissions", "readerIds": [reader_id],
+        })["permissions"][0]
+        replacing = permission["name"] is not None
         matches = [user for user in users if user.user_id == key]
         if len(matches) > 1:
             raise RuntimeError(f"ID {key} has duplicate K30 users; deletion paused.")
         if not args.apply:
-            print(f"ID {key}: would delete K30 user and encrypted fingerprint backup", flush=True)
+            action = "remove fingerprints and backup" if replacing else "delete K30 user and backup"
+            print(f"ID {key}: would {action}", flush=True)
             continue
         if matches:
             user = matches[0]
@@ -397,10 +402,11 @@ def apply_deletions(connection, users, store, args, serial, token, site_token):
                     raise RuntimeError(f"K30 rejected fingerprint removal for ID {key}.")
             if user_fingers(connection, user.uid):
                 raise RuntimeError(f"ID {key} still has fingerprints on the K30.")
-            if not connection.delete_user(uid=user.uid):
-                raise RuntimeError(f"K30 rejected user deletion for ID {key}.")
-            if any(item.user_id == key for item in connection.get_users()):
-                raise RuntimeError(f"ID {key} still exists on the K30.")
+            if not replacing:
+                if not connection.delete_user(uid=user.uid):
+                    raise RuntimeError(f"K30 rejected user deletion for ID {key}.")
+                if any(item.user_id == key for item in connection.get_users()):
+                    raise RuntimeError(f"ID {key} still exists on the K30.")
         if key in store["users"]:
             del store["users"][key]
             save_store(store)
@@ -411,7 +417,8 @@ def apply_deletions(connection, users, store, args, serial, token, site_token):
         for cache in (LAST_REPORTED, LAST_ACKNOWLEDGED):
             for cached_key in [item for item in cache if item[0] == key]:
                 del cache[cached_key]
-        print(f"ID {key}: deleted from K30 and encrypted fingerprint backup", flush=True)
+        outcome = "old fingerprints removed; K30 user kept" if replacing else "deleted from K30"
+        print(f"ID {key}: {outcome}; encrypted backup cleared", flush=True)
     return [user for user in connection.get_users() if user.user_id.isdecimal()]
 
 

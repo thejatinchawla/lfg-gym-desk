@@ -20,8 +20,8 @@ export async function GET() {
   const [members, terms, entries, payments] = await db.batch([
     db.prepare(
       actor.role === "finance"
-        ? "SELECT m.id,m.name,'' AS phone,NULL AS birthDate,0 AS whatsappOptIn,0 AS birthdayOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,NULL AS photoUpdatedAt FROM members m ORDER BY lower(m.name)"
-        : "SELECT m.id,m.name,m.phone,m.birthDate,m.whatsappOptIn,m.birthdayOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,(SELECT updatedAt FROM member_photos WHERE member=m.id) AS photoUpdatedAt FROM members m ORDER BY lower(m.name)",
+        ? "SELECT m.id,m.name,'' AS phone,NULL AS birthDate,0 AS whatsappOptIn,0 AS birthdayOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,EXISTS(SELECT 1 FROM k30_pending_deletions WHERE readerId=m.id) AS fingerprintResetPending,NULL AS photoUpdatedAt FROM members m ORDER BY lower(m.name)"
+        : "SELECT m.id,m.name,m.phone,m.birthDate,m.whatsappOptIn,m.birthdayOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,EXISTS(SELECT 1 FROM k30_pending_deletions WHERE readerId=m.id) AS fingerprintResetPending,(SELECT updatedAt FROM member_photos WHERE member=m.id) AS photoUpdatedAt FROM members m ORDER BY lower(m.name)",
     ),
     db.prepare("SELECT * FROM terms ORDER BY start DESC, id"),
     db.prepare(
@@ -198,6 +198,15 @@ export async function POST(request: Request) {
       .bind(...(b.archived ? [new Date().toISOString(), id] : [id]))
       .first();
     return row ? reply(row) : error("Member not found.", 404);
+  }
+  if (b.action === "replaceFingerprint") {
+    const [updated] = await db.batch([
+      db.prepare("UPDATE members SET fingerprintEnrolled=0, fingerprintCheckedAt=NULL WHERE id=? AND archivedAt IS NULL RETURNING id").bind(id),
+      db.prepare(`INSERT INTO k30_pending_deletions(readerId,requestedAt)
+        SELECT ?, ? WHERE EXISTS(SELECT 1 FROM members WHERE id=? AND archivedAt IS NULL)
+        ON CONFLICT(readerId) DO NOTHING`).bind(id, new Date().toISOString(), id),
+    ]);
+    return updated.results.length ? reply({ queued: true }) : error("Member not found or archived.", 404);
   }
   if (b.action === "delete" && actor.role === "owner") {
     const member = await db.prepare("SELECT name FROM members WHERE id=?").bind(id).first<{ name: string }>();

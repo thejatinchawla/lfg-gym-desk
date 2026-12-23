@@ -11,8 +11,8 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(id) || id < 1 || id > 2147483647)
     return Response.json({ error: "Invalid reader ID." }, { status: 400 });
   const member = await getDb().prepare(
-    "SELECT id, fingerprintEnrolled, fingerprintCheckedAt FROM members WHERE id=?",
-  ).bind(id).first<{ id: number; fingerprintEnrolled: number; fingerprintCheckedAt: string | null }>();
+    "SELECT m.id, m.fingerprintEnrolled, m.fingerprintCheckedAt, EXISTS(SELECT 1 FROM k30_pending_deletions WHERE readerId=m.id) AS fingerprintResetPending FROM members m WHERE m.id=?",
+  ).bind(id).first<{ id: number; fingerprintEnrolled: number; fingerprintCheckedAt: string | null; fingerprintResetPending: boolean | number }>();
   return member
     ? Response.json(member, { headers: { "Cache-Control": "private, no-store" } })
     : Response.json({ error: "Member not found." }, { status: 404 });

@@ -105,11 +105,13 @@ export async function POST(request: Request) {
   if (data.action === "fingerprintStatus") {
     const row = await db
       .prepare(
-        "UPDATE members SET fingerprintEnrolled=?, fingerprintCheckedAt=? WHERE id=? RETURNING id",
+        "UPDATE members SET fingerprintEnrolled=?, fingerprintCheckedAt=? WHERE id=? AND NOT EXISTS(SELECT 1 FROM k30_pending_deletions WHERE readerId=?) RETURNING id",
       )
-      .bind(Number(data.enrolled), now.toISOString(), data.readerId)
+      .bind(Number(data.enrolled), now.toISOString(), data.readerId, data.readerId)
       .first();
-    return row ? reply({ recorded: true }) : reply({ error: "Member not found." }, 404);
+    if (row) return reply({ recorded: true });
+    const pending = await db.prepare("SELECT 1 FROM k30_pending_deletions WHERE readerId=?").bind(data.readerId).first();
+    return pending ? reply({ error: "Fingerprint replacement is in progress." }, 409) : reply({ error: "Member not found." }, 404);
   }
 
   if (data.action === "acknowledge") {

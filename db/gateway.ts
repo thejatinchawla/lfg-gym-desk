@@ -31,6 +31,7 @@ const columnNames: Record<string, string> = {
   archivedat: "archivedAt",
   fingerprintenrolled: "fingerprintEnrolled",
   fingerprintcheckedat: "fingerprintCheckedAt",
+  fingerprintresetpending: "fingerprintResetPending",
   readerid: "readerId",
   requestedat: "requestedAt",
   termid: "termId",
