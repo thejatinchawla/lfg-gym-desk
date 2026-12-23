@@ -243,6 +243,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   }, []);
   useEffect(() => {
     let live = true;
+    const client = browserAuth();
     const refresh = () => {
       if (!document.hidden && !pending.current)
         api()
@@ -255,21 +256,35 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     };
     refresh();
     window.addEventListener("focus", refresh);
-    const timer = setInterval(refresh, !memberPageId && tab === "Overview" ? 15000 : 60000);
+    document.addEventListener("visibilitychange", refresh);
+    const channel = client.channel("gym-desk-ui")
+      .on("broadcast", { event: "changed" }, () => {
+        refresh();
+        window.dispatchEvent(new Event("gym-desk:changed"));
+      })
+      .subscribe((state) => {
+        if (state === "SUBSCRIBED") {
+          refresh();
+          window.dispatchEvent(new Event("gym-desk:changed"));
+        }
+      });
     return () => {
       live = false;
-      clearInterval(timer);
       window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      void client.removeChannel(channel);
     };
   }, [memberPageId, tab]);
   useEffect(() => {
     if (memberPageId || tab !== "Overview") return;
     let live = true;
     let inFlight = false;
+    let queued = false;
     let newestId: string | null | undefined;
     const controller = new AbortController();
     const refreshArrivals = async () => {
-      if (document.hidden || inFlight) return;
+      if (document.hidden) return;
+      if (inFlight) { queued = true; return; }
       inFlight = true;
       try {
         const response = await fetch("/api/arrivals", { cache: "no-store", signal: controller.signal });
@@ -287,15 +302,19 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
         if (live && !controller.signal.aborted) setArrivalError(true);
       } finally {
         inFlight = false;
+        if (queued && live) {
+          queued = false;
+          void refreshArrivals();
+        }
       }
     };
     void refreshArrivals();
-    const timer = setInterval(() => void refreshArrivals(), 2000);
+    window.addEventListener("gym-desk:changed", refreshArrivals);
     document.addEventListener("visibilitychange", refreshArrivals);
     return () => {
       live = false;
       controller.abort();
-      clearInterval(timer);
+      window.removeEventListener("gym-desk:changed", refreshArrivals);
       document.removeEventListener("visibilitychange", refreshArrivals);
     };
   }, [memberPageId, tab]);
@@ -304,19 +323,6 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     const timer = setTimeout(() => setArrivalHighlight(null), 12000);
     return () => clearTimeout(timer);
   }, [arrivalHighlight]);
-  useEffect(() => {
-    if (panel?.kind !== "enroll") return;
-    let live = true;
-    const refresh = () => {
-      if (document.hidden || pending.current) return;
-      api()
-        .then((result) => { if (live) setDesk(result); })
-        .catch((error) => { if (live) setFailure(error.message); });
-    };
-    refresh();
-    const timer = setInterval(refresh, 2000);
-    return () => { live = false; clearInterval(timer); };
-  }, [panel?.kind, panel?.member?.id]);
   function go(next: Tab) {
     setArrivalEvents(null);
     setArrivalHighlight(null);
@@ -1542,7 +1548,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     <strong>{profileSync?.state === "unseen" ? `K30 has not confirmed reader ID ${profile.id}` : "Waiting for fingerprint enrollment"}</strong>
                     <small>{profileSync?.state === "unseen"
                       ? `The bridge is preparing user ID ${profile.id} on the K30. Once it appears, save the finger under that exact numeric ID. Keep the bridge running.`
-                      : "The K30 bridge checks the device every few seconds. Keep it running while the member enrolls."}</small>
+                      : "The K30 reports a completed enrollment to the bridge. Keep the bridge running while the member enrolls."}</small>
                     {status(profile) === "Scheduled" && <small>The fingerprint can be saved now; door access starts when the subscription begins.</small>}
                     {status(profile) === "Payment due" && <small>Door access stays blocked until the listed or agreed price is paid.</small>}
                   </div>

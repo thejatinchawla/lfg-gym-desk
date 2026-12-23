@@ -1,3 +1,4 @@
 pyzk==0.9
 pywin32==312; sys_platform == "win32"
 tzdata==2026.6
+websocket-client==1.9.0

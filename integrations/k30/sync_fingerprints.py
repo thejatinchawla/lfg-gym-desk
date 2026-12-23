@@ -5,19 +5,26 @@ Windows only: template backups are encrypted to the current Windows user with DP
 """
 import argparse
 import base64
+from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
 import json
 import msvcrt
 import os
 from pathlib import Path
+import socket
+from struct import unpack
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 
+import websocket
 import win32crypt
-from zk import ZK
+from zk import ZK, const
 from zk.finger import Finger
 
 
@@ -27,6 +34,108 @@ DPAPI_NO_UI = 0x1
 LAST_STATUS = {}
 LAST_REPORTED = {}
 LAST_ACKNOWLEDGED = {}
+WAKE = threading.Event()
+
+
+def seconds_until_india_midnight():
+    india_now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    tomorrow = (india_now + timedelta(days=1)).date()
+    midnight = datetime.combine(tomorrow, datetime.min.time(), india_now.tzinfo)
+    return max(1, (midnight - india_now).total_seconds())
+
+
+def watch_enrollments(args, serial):
+    """The terminal announces completed enrollments on a separate event socket."""
+    while True:
+        connection = None
+        try:
+            connection = ZK(args.host, port=args.port, timeout=10, ommit_ping=True).connect()
+            if connection.get_serialnumber().strip() != serial:
+                raise RuntimeError("K30 serial mismatch in enrollment listener.")
+            connection.reg_event(const.EF_ENROLLFINGER | const.EF_ENROLLUSER)
+            connection._ZK__sock.settimeout(30)
+            WAKE.set()  # Reconcile anything saved while the listener was disconnected.
+            print("K30 live enrollment listener connected.", flush=True)
+            while True:
+                try:
+                    packet = connection._ZK__sock.recv(1032)
+                except socket.timeout:
+                    continue
+                if not packet:
+                    raise RuntimeError("K30 closed the enrollment event socket.")
+                if len(packet) < 16:
+                    raise RuntimeError("Incomplete K30 enrollment event packet.")
+                command, _, event, _ = unpack("<4H", packet[8:16])
+                if command != const.CMD_REG_EVENT:
+                    continue
+                connection._ZK__ack_ok()
+                if event & (const.EF_ENROLLFINGER | const.EF_ENROLLUSER):
+                    print("K30 enrollment event received; verifying templates.", flush=True)
+                    WAKE.set()
+        except Exception as error:
+            print(f"K30 enrollment listener failed: {error}; reconnecting.", file=sys.stderr, flush=True)
+        finally:
+            if connection:
+                try:
+                    connection.disconnect()
+                except Exception:
+                    pass
+        time.sleep(2)
+
+
+def watch_access_changes(token):
+    """Signed Supabase broadcasts wake the bridge when Gym Desk access changes."""
+    base = os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "")
+    if not base.startswith("https://") or not key:
+        raise RuntimeError("Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.")
+    url = base.replace("https://", "wss://", 1) + "/realtime/v1/websocket?" + urllib.parse.urlencode({
+        "apikey": key, "vsn": "1.0.0",
+    })
+    while True:
+        ws = None
+        try:
+            ws = websocket.create_connection(url, timeout=25)
+            ws.send(json.dumps({
+                "topic": "realtime:gym-desk-k30", "event": "phx_join",
+                "payload": {"config": {"broadcast": {"self": False, "ack": False}}}, "ref": "1",
+            }))
+            joined = json.loads(ws.recv())
+            if joined.get("event") != "phx_reply" or joined.get("payload", {}).get("status") != "ok":
+                raise RuntimeError("Realtime channel rejected the bridge.")
+            WAKE.set()  # Catch changes missed while disconnected.
+            print("Gym Desk live access listener connected.", flush=True)
+            while True:
+                try:
+                    message = json.loads(ws.recv())
+                except websocket.WebSocketTimeoutException:
+                    ws.send(json.dumps({"topic": "phoenix", "event": "heartbeat", "payload": {}, "ref": "2"}))
+                    continue
+                if message.get("event") != "broadcast":
+                    continue
+                event = message.get("payload", {})
+                if event.get("event") != "changed":
+                    continue
+                payload = event.get("payload", {})
+                at, signature = payload.get("at"), payload.get("signature")
+                if not isinstance(at, str) or not isinstance(signature, str):
+                    continue
+                try:
+                    age = abs((datetime.now(timezone.utc) - datetime.fromisoformat(at.replace("Z", "+00:00"))).total_seconds())
+                except ValueError:
+                    continue
+                expected = hmac.new(token.encode(), at.encode(), hashlib.sha256).hexdigest()
+                if age <= 300 and hmac.compare_digest(signature, expected):
+                    WAKE.set()
+        except Exception as error:
+            print(f"Gym Desk access listener failed: {error}; reconnecting.", file=sys.stderr, flush=True)
+        finally:
+            if ws:
+                try:
+                    ws.close()
+                except Exception:
+                    pass
+        time.sleep(2)
 
 
 def acquire_single_instance():
@@ -345,7 +454,6 @@ def main():
     parser.add_argument("--reader-id", type=int)
     parser.add_argument("--apply", action="store_true", help="Make changes; default previews only")
     parser.add_argument("--watch", action="store_true")
-    parser.add_argument("--interval", type=int, default=2)
     args = parser.parse_args()
     url = urllib.parse.urlsplit(args.url)
     local = url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost", "::1")
@@ -353,8 +461,8 @@ def main():
         parser.error("Use a loopback HTTP or HTTPS Gym Desk /api/k30 URL.")
     if args.reader_id is not None and not 1 <= args.reader_id <= 2147483647:
         parser.error("--reader-id must be a positive numeric ID.")
-    if args.watch and (not args.apply or args.interval < 2):
-        parser.error("--watch requires --apply and --interval of at least 2 seconds.")
+    if args.watch and not args.apply:
+        parser.error("--watch requires --apply.")
     serial = os.environ.get("K30_DEVICE_SERIAL", "")
     token = os.environ.get("K30_BRIDGE_TOKEN", "")
     site_token = os.environ.get("K30_SITES_TOKEN", "")
@@ -364,16 +472,24 @@ def main():
         single_instance = acquire_single_instance()
     except RuntimeError as error:
         parser.error(str(error))
+    if args.watch:
+        if not os.environ.get("NEXT_PUBLIC_SUPABASE_URL") or not os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"):
+            parser.error("Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY for live updates.")
+        threading.Thread(target=watch_enrollments, args=(args, serial), daemon=True).start()
+        threading.Thread(target=watch_access_changes, args=(token,), daemon=True).start()
     while True:
+        WAKE.clear()
         try:
             sync_once(args, serial, token, site_token)
+            failed = False
         except Exception as error:
             print(f"K30 fingerprint sync failed: {error}", file=sys.stderr, flush=True)
             if not args.watch:
                 sys.exit(1)
+            failed = True
         if not args.watch:
             return
-        time.sleep(args.interval)
+        WAKE.wait(2 if failed else seconds_until_india_midnight())
 
 
 if __name__ == "__main__":

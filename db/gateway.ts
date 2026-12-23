@@ -1,6 +1,31 @@
 
 type Result<T> = { results: T[]; meta: { changes: number } };
 
+async function broadcastChanges(accessChanged: boolean) {
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!base || !key) return;
+  const messages: { topic: string; event: string; payload: Record<string, unknown> }[] = [
+    { topic: "gym-desk-ui", event: "changed", payload: {} },
+  ];
+  if (accessChanged && process.env.K30_BRIDGE_TOKEN) {
+    const at = new Date().toISOString();
+    const secret = await crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(process.env.K30_BRIDGE_TOKEN),
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+    );
+    const bytes = new Uint8Array(await crypto.subtle.sign("HMAC", secret, new TextEncoder().encode(at)));
+    const signature = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    messages.push({ topic: "gym-desk-k30", event: "changed", payload: { at, signature } });
+  }
+  const response = await fetch(`${base.replace(/\/$/, "")}/realtime/v1/api/broadcast`, {
+    method: "POST",
+    headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messages }),
+  });
+  if (!response.ok) throw new Error(`Realtime broadcast failed (${response.status}).`);
+}
+
 const columnNames: Record<string, string> = {
   createkey: "createKey",
   archivedat: "archivedAt",
@@ -95,10 +120,26 @@ export class GymDatabase {
     });
     const body = await response.json() as { results?: Result<Record<string, unknown>>[]; error?: string };
     if (!response.ok || !body.results) throw new Error(body.error ?? `Database request failed (${response.status}).`);
-    return body.results.map((result) => ({
+    const results = body.results.map((result) => ({
       results: result.results.map(convertRow),
       meta: result.meta,
     }));
+    const changed = statements.some((statement, index) =>
+      /^\s*(INSERT|UPDATE|DELETE)\b/i.test(statement.toRequest().sql) && results[index].meta.changes > 0,
+    );
+    if (changed) {
+      const accessChanged = statements.some((statement, index) =>
+        /^\s*(INSERT|UPDATE|DELETE)\b/i.test(statement.toRequest().sql) &&
+        /\b(members|terms|payments|k30_pending_deletions)\b/i.test(statement.toRequest().sql) &&
+        results[index].meta.changes > 0,
+      );
+      try {
+        await broadcastChanges(accessChanged);
+      } catch (error) {
+        console.error("Gym Desk live update failed:", error);
+      }
+    }
+    return results;
   }
 }
 

@@ -16,11 +16,18 @@ foreach ($line in Get-Content -LiteralPath $settings) {
     Set-Item -Path ('Env:' + $Matches[1]) -Value $Matches[2].Trim('"', "'")
   }
 }
+$appSettings = Join-Path $repo '.env.local'
+if (-not (Test-Path -LiteralPath $appSettings)) { throw 'Missing local .env.local.' }
+foreach ($line in Get-Content -LiteralPath $appSettings) {
+  if ($line -match '^\s*(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)\s*=\s*(.*)\s*$') {
+    Set-Item -Path ('Env:' + $Matches[1]) -Value $Matches[2].Trim('"', "'")
+  }
+}
 if (-not $env:K30_BRIDGE_TOKEN -or -not $env:K30_DEVICE_SERIAL) {
   throw 'Missing K30 bridge credentials in .dev.vars.'
 }
 
 $target = if ($env:K30_APP_URL) { $env:K30_APP_URL } else { 'http://127.0.0.1:5173/api/k30' }
 & $python -u -B (Join-Path $repo 'integrations\k30\sync_fingerprints.py') `
-  --host $DeviceHost --url $target --apply --watch --interval 2
+  --host $DeviceHost --url $target --apply --watch
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

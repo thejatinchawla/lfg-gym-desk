@@ -65,7 +65,23 @@ def upload(url, serial, token, site_token, punches):
 
 
 def watch_live(args, serial, token, site_token):
-    """Send a terminal event immediately; the log scanner backfills missed events."""
+    """Send events immediately; scan the log once after each reconnect."""
+    backfill_lock = threading.Lock()
+
+    def backfill():
+        if not backfill_lock.acquire(blocking=False):
+            return
+        try:
+            while True:
+                try:
+                    sync_once(args, serial, token, site_token)
+                    return
+                except Exception as error:
+                    print(f"K30 attendance recovery failed: {error}; retrying.", file=sys.stderr, flush=True)
+                    time.sleep(2)
+        finally:
+            backfill_lock.release()
+
     while True:
         connection = None
         try:
@@ -76,6 +92,9 @@ def watch_live(args, serial, token, site_token):
             if clock_skew > 120:
                 raise RuntimeError(f"Device clock differs from this computer by {clock_skew:.0f} seconds.")
             print("K30 live check-in listener connected.", flush=True)
+            recovery = threading.Timer(1, backfill)
+            recovery.daemon = True
+            recovery.start()
             for record in connection.live_capture(new_timeout=2):
                 if record is None:
                     continue
@@ -91,7 +110,7 @@ def watch_live(args, serial, token, site_token):
         time.sleep(2)
 
 
-def sync_once(args, serial, token, site_token, last_event_id=None):
+def sync_once(args, serial, token, site_token):
     device = ZK(args.host, port=args.port, timeout=10, ommit_ping=True)
     connection = None
     try:
@@ -110,12 +129,8 @@ def sync_once(args, serial, token, site_token, last_event_id=None):
     punches = [punch_from_record(record) for record in records]
 
     total = len(punches)
-    if args.watch and last_event_id:
-        matches = [index for index, punch in enumerate(punches) if punch["eventId"] == last_event_id]
-        if matches:
-            punches = punches[matches[-1] + 1:]
     if punches or not args.watch:
-        print(f"Read {total} punches from the verified terminal; {len(punches)} new.")
+        print(f"Read {total} punches from the verified terminal.")
     if not args.send:
         print("Read-only check complete. Add --send to import these punches.")
         return
@@ -126,7 +141,6 @@ def sync_once(args, serial, token, site_token, last_event_id=None):
         duplicates += result["duplicates"]
     if punches or not args.watch:
         print(f"Imported {inserted} punches; {duplicates} already existed.")
-    return punches[-1]["eventId"] if punches else last_event_id
 
 
 def main():
@@ -136,7 +150,6 @@ def main():
     parser.add_argument("--url", default="http://127.0.0.1:5173/api/k30")
     parser.add_argument("--send", action="store_true", help="Upload punches; default only reads the machine")
     parser.add_argument("--watch", action="store_true", help="Keep syncing until stopped")
-    parser.add_argument("--interval", type=int, default=5, help="Seconds between syncs in watch mode (minimum 5)")
     args = parser.parse_args()
 
     serial = os.environ.get("K30_DEVICE_SERIAL", "")
@@ -148,20 +161,13 @@ def main():
         parser.error("Use a loopback HTTP or HTTPS Gym Desk /api/k30 URL.")
     if not serial or (args.send and len(token) < 32):
         parser.error("Set K30_DEVICE_SERIAL and, for --send, K30_BRIDGE_TOKEN in the environment.")
-    if args.watch and (not args.send or args.interval < 5):
-        parser.error("--watch requires --send and --interval of at least 5 seconds.")
+    if args.watch and not args.send:
+        parser.error("--watch requires --send.")
 
     if not args.watch:
         sync_once(args, serial, token, site_token)
         return
-    threading.Thread(target=watch_live, args=(args, serial, token, site_token), daemon=True).start()
-    last_event_id = None
-    while True:
-        try:
-            last_event_id = sync_once(args, serial, token, site_token, last_event_id)
-        except Exception as error:
-            print(f"K30 sync failed: {error}", file=sys.stderr)
-        time.sleep(args.interval)
+    watch_live(args, serial, token, site_token)
 
 
 if __name__ == "__main__":
