@@ -450,10 +450,22 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   );
   const todays = visits.filter((e) => e.day === today);
   const recentArrivals = arrivalEvents ?? todays.slice(0, 8);
+  const lastCheckIn = arrivalEvents?.[0] && (!visits[0] || arrivalEvents[0].at > visits[0].at)
+    ? arrivalEvents[0] : visits[0];
+  const lastCheckInMember = members.find((member) => member.id === lastCheckIn?.readerId);
   const highlightedMember = members.find((member) => member.id === arrivalHighlight?.readerId);
   const active = currentMembers.filter((m) =>
     ["Active", "Free access"].includes(status(m)),
   ).length;
+  const expiringSoon = currentMembers.flatMap((member) => {
+    if (status(member) !== "Active") return [];
+    const currentTerm = terms.find((term) =>
+      term.member === member.id && term.start <= today && today < term.end && termSettled(term, payments, paidTermIds));
+    if (!currentTerm || currentTerm.end > shiftDay(today, 2)) return [];
+    const renewed = terms.some((term) =>
+      term.member === member.id && term.start <= currentTerm.end && term.end > currentTerm.end && termSettled(term, payments, paidTermIds));
+    return renewed ? [] : [{ member, term: currentTerm }];
+  }).sort((a, b) => a.term.end.localeCompare(b.term.end) || a.member.name.localeCompare(b.member.name));
   const matches = (m: Member) =>
     [m.name, m.phone, memberCode(m.id), memberRoleLabels[m.role]]
       .join(" ")
@@ -588,20 +600,24 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
         </div>
         {filtered.length ? (
           <div className="scroll">
-            <table>
+            <table className={subscription ? "subscription-table" : undefined}>
               <thead>
                 <tr>
                   <th>Member</th>
                   <th>{subscription ? "Latest subscription" : "Contact"}</th>
+                  {subscription && <><th className="money-cell">Paid</th><th className="money-cell">Remaining</th></>}
                   <th>Status</th>
                   <th>Fingerprint</th>
                   <th>Action</th>
+                  {subscription && <th>Payment</th>}
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((m) => {
                   const latest = terms.find((t) => t.member === m.id);
                   const pendingTerm = pendingTerms(m).at(-1);
+                  const amountPaid = latest ? desk?.paidByTerm?.[latest.id] ?? paidPaise(latest.id, payments) : 0;
+                  const remainingPaise = latest ? Math.max(0, termPricePaise(latest) - amountPaid) : 0;
                   return (
                     <tr key={m.id}>
                       <td><div className="member-list-identity">
@@ -628,6 +644,10 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                           m.phone || "—"
                         )}
                       </td>
+                      {subscription && <>
+                        <td className="money-cell">{latest && !feeExempt(m.role) ? rupees(amountPaid / 100) : "—"}</td>
+                        <td className="money-cell">{latest && !feeExempt(m.role) ? rupees(remainingPaise / 100) : "—"}</td>
+                      </>}
                       <td>
                         <Badge value={status(m) === "Payment due" ? "Payment pending" : status(m)} />
                         {pendingTerm && status(m) !== "Payment due" && <> <Badge value="Payment pending" /></>}
@@ -650,6 +670,17 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                             }),
                         )}
                       </td>
+                      {subscription && <td>{latest && !feeExempt(m.role) ? (
+                          <button
+                            type="button"
+                            className={`payment-state ${remainingPaise === 0 ? "payment-state-paid" : "payment-state-due"}`}
+                            onClick={() => open(remainingPaise > 0 && canRecordPayments
+                              ? { kind: "payment", member: m, termId: latest.id }
+                              : { kind: "profile", member: m })}
+                          >
+                            {remainingPaise === 0 ? <><Check size={15} aria-hidden="true" /> Fully paid</> : `${rupees(remainingPaise / 100)} remaining`}
+                          </button>
+                      ) : "—"}</td>}
                     </tr>
                   );
                 })}
@@ -839,6 +870,30 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       <button className="icon" aria-label="Dismiss new check-in" onClick={() => setArrivalHighlight(null)}><X size={18} /></button>
                     </section>
                   )}
+                  <section className="card last-checkin-card">
+                    <div className="row pad">
+                      <div>
+                        <h2>Last check-in</h2>
+                        <p>Most recent member arrival</p>
+                      </div>
+                      {navAction("View attendance", () => go("Attendance"))}
+                    </div>
+                    {lastCheckIn ? (
+                      <div className="last-checkin-details">
+                        {lastCheckInMember ? <MemberPortrait member={lastCheckInMember} /> : <span className="avatar" aria-hidden="true">?</span>}
+                        <div className="last-checkin-member">
+                          {lastCheckInMember
+                            ? <button className="plain" onClick={() => open({ kind: "profile", member: lastCheckInMember })}>{lastCheckInMember.name}</button>
+                            : <strong>{lastCheckIn.name}</strong>}
+                          <small>{memberCode(lastCheckIn.readerId)} · {lastCheckIn.source === "k30" ? "K30 Pro" : "Staff check-in"}</small>
+                        </div>
+                        <div className="arrival-meta">
+                          <strong>{timeLabel(lastCheckIn.at)}</strong>
+                          <small>{dateLabel(lastCheckIn.day)}</small>
+                        </div>
+                      </div>
+                    ) : <Empty title="No check-ins yet">The latest member check-in will appear here.</Empty>}
+                  </section>
                   <section className="card arrivals-card">
                     <div className="row pad">
                       <div>
@@ -869,6 +924,30 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                         })}
                       </div>
                     ) : <Empty title="No check-ins today">New arrivals will appear here after a check-in is recorded.</Empty>}
+                  </section>
+                  <section className="card expiry-card">
+                    <div className="row pad">
+                      <div>
+                        <h2>Memberships expiring in 2 days</h2>
+                        <p>{expiringSoon.length} member{expiringSoon.length === 1 ? "" : "s"} with access ending soon</p>
+                      </div>
+                      {navAction("View subscriptions", () => go("Subscriptions"))}
+                    </div>
+                    {expiringSoon.length ? (
+                      <div className="expiry-list">
+                        {expiringSoon.map(({ member, term }) => (
+                          <div className="expiry-row" key={member.id}>
+                            <MemberPortrait member={member} small />
+                            <div className="arrival-details">
+                              <button className="plain" onClick={() => open({ kind: "profile", member })}>{member.name}</button>
+                              <small>{memberCode(member.id)} · {planName(term.plan)}</small>
+                            </div>
+                            <strong>Last day {dateLabel(shiftDay(term.end, -1))}</strong>
+                            <button className="link" onClick={() => open({ kind: "term", member })}>Renew <ArrowRight size={15} /></button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : <Empty title="No memberships expiring soon">No active paid memberships end in the next 2 days.</Empty>}
                   </section>
                   <div className="split">
                     <section className="card chart">

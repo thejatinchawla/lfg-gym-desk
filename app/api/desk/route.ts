@@ -41,6 +41,9 @@ export async function GET() {
     SELECT t.id FROM terms t WHERE
       COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0) >= ${termPriceSql("t")}
   `).all<{ id: string }>();
+  const paidTotals = await db.prepare(
+    "SELECT termId, SUM(amountPaise) AS amountPaise FROM payments GROUP BY termId",
+  ).all<{ termId: string; amountPaise: number }>();
   if (process.env.K30_DEVICE_SERIAL && process.env.K30_BRIDGE_TOKEN) {
     const receipts = await db.prepare(
       "SELECT readerId, revision, outcome, at FROM k30_receipts WHERE serial=? ORDER BY at DESC",
@@ -73,6 +76,7 @@ export async function GET() {
     terms: terms.results,
     entries: entries.results,
     payments: payments.results,
+    paidByTerm: Object.fromEntries(paidTotals.results.map((row) => [row.termId, row.amountPaise])),
     paidTermIds: settled.results.map((row) => row.id),
     deviceSync,
     today: gymDay(),

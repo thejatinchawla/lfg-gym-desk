@@ -410,6 +410,19 @@ nav a {
   border-bottom: 1px solid var(--border);
 }
 .arrivals-card { margin-bottom: 18px; }
+.last-checkin-card { margin-bottom: 18px; }
+.last-checkin-card .row.pad p { margin-top: 4px; font-size: 13px; }
+.last-checkin-details { display: flex; align-items: center; gap: 16px; padding: 20px 24px; }
+.last-checkin-details .member-avatar { width: 52px; height: 52px; }
+.last-checkin-member { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.last-checkin-member .plain, .last-checkin-member > strong { width: fit-content; color: var(--ink); font-size: 17px; font-weight: 700; }
+.last-checkin-member small { overflow-wrap: anywhere; }
+.expiry-card { margin-bottom: 18px; }
+.expiry-list { padding: 0 24px; }
+.expiry-row { display: flex; align-items: center; gap: 14px; padding: 15px 0; border-top: 1px solid var(--border); }
+.expiry-row:first-child { border-top: 0; }
+.expiry-row > strong { white-space: nowrap; font-size: 13px; }
+.expiry-row .link { white-space: nowrap; }
 .arrival-highlight { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; padding: 22px; border-radius: var(--round); background: #20302d; color: white; box-shadow: 0 16px 34px #1b1e2026; }
 .arrival-highlight .member-avatar { width: 64px; height: 64px; }
 .arrival-highlight-details { flex: 1; min-width: 0; }
@@ -717,6 +730,13 @@ dialog form > .primary:last-child {
 .member-avatar.member-avatar-small { width: 38px; height: 38px; border-radius: 10px; background: #f4e7e3; color: #a93427; font-size: 13px; }
 .member-list-identity { display: flex; align-items: center; gap: 12px; }
 .member-list-identity .plain { padding: 0; text-align: left; }
+.subscription-table { min-width: 1080px; }
+.subscription-table th, .subscription-table td { vertical-align: middle; }
+.subscription-table .money-cell { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.subscription-table .link { white-space: nowrap; }
+.payment-state { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 160px; white-space: nowrap; padding: 6px 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.payment-state-paid { color: #20603e; background: #e1f4e7; border-color: #a8d9b7; }
+.payment-state-due { color: #a72626; background: #fce8e5; border-color: #eab2aa; }
 .member-photo-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .member-photo-controls button { padding: 7px 10px; background: #ffffff1c; border-color: #ffffff55; color: white; font-size: 12px; }
 .member-photo-controls .photo-error { flex-basis: 100%; color: #ffd1c8; }
@@ -1047,6 +1067,11 @@ dialog form > .primary:last-child {
     padding: 0 12px;
   }
   .arrival-list { padding: 0 16px; }
+  .last-checkin-details { gap: 12px; padding: 16px; }
+  .last-checkin-details .member-avatar { width: 44px; height: 44px; }
+  .expiry-list { padding: 0 16px; }
+  .expiry-row { flex-wrap: wrap; }
+  .expiry-row > strong { margin-left: 52px; }
   .arrival { gap: 10px; }
   .arrival-details small { overflow-wrap: anywhere; }
   .arrival-highlight { gap: 12px; padding: 16px; }

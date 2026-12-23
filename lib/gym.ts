@@ -89,6 +89,7 @@ export type Desk = {
   terms: Term[];
   entries: Entry[];
   payments: Payment[];
+  paidByTerm: Record<string, number>;
   paidTermIds: string[];
   deviceSync: Record<number, DeviceSync>;
   today: string;
