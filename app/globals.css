@@ -418,6 +418,13 @@ nav a {
 .arrival-highlight p { margin: 6px 0; color: #d7e1dc; font-size: 13px; }
 .arrival-highlight .plain { color: #ffb3a5; }
 .arrival-highlight .icon { align-self: flex-start; color: white; border-color: #ffffff55; }
+.check-in-toast { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 60; display: flex; align-items: flex-start; gap: 12px; width: min(410px, calc(100vw - 32px)); padding: 16px; border-radius: 12px; background: #20302d; color: white; box-shadow: 0 18px 42px #1b1e2040; }
+.check-in-toast-icon { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 50%; background: #22814f; }
+.check-in-toast-details { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.check-in-toast-details strong { font-size: 14px; }
+.check-in-toast-details span { overflow-wrap: anywhere; font-size: 13px; color: #d7e1dc; }
+.check-in-toast-details a { width: fit-content; margin-top: 4px; color: #ffb3a5; font-size: 13px; font-weight: 700; }
+.check-in-toast > button { flex: 0 0 auto; padding: 2px; border: 0; background: transparent; color: white; }
 .arrivals-card .row.pad p { margin-top: 4px; color: var(--muted); font-size: 13px; }
 .arrival-list { padding: 0 24px; }
 .arrival { display: flex; align-items: center; gap: 14px; padding: 15px 0; border-top: 1px solid var(--border); }

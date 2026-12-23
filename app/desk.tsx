@@ -8,6 +8,7 @@ import Image from "next/image";
 import { staffLabels, type Role } from "../lib/staff";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMobileMenuFocus } from "./use-mobile-menu-focus";
+import { useOverviewCheckInHighlight } from "./check-in-toast";
 import {
   Activity,
   ArrowRight,
@@ -218,6 +219,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   const canRecordPayments = role !== "front_desk";
   const [desk, setDesk] = useState<Desk | null>(null),
     [tab, setTab] = useState<Tab>(role === "finance" ? "Finance" : "Overview");
+  useOverviewCheckInHighlight(!memberPageId && tab === "Overview");
   const [panel, setPanel] = useState<Panel | null>(memberPageId ? { kind: initialAction ?? "profile", termId: initialTermId, onboarding: initialAction === "term" || initialAction === "enroll" } : null),
     [search, setSearch] = useState(""),
     [filter, setFilter] = useState(""),
@@ -243,7 +245,6 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   }, []);
   useEffect(() => {
     let live = true;
-    const client = browserAuth();
     const refresh = () => {
       if (!document.hidden && !pending.current)
         api()
@@ -257,22 +258,12 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     refresh();
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
-    const channel = client.channel("gym-desk-ui")
-      .on("broadcast", { event: "changed" }, () => {
-        refresh();
-        window.dispatchEvent(new Event("gym-desk:changed"));
-      })
-      .subscribe((state) => {
-        if (state === "SUBSCRIBED") {
-          refresh();
-          window.dispatchEvent(new Event("gym-desk:changed"));
-        }
-      });
+    window.addEventListener("gym-desk:changed", refresh);
     return () => {
       live = false;
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
-      void client.removeChannel(channel);
+      window.removeEventListener("gym-desk:changed", refresh);
     };
   }, [memberPageId, tab]);
   useEffect(() => {
