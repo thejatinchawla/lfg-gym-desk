@@ -30,6 +30,7 @@ const requestSchema = z.discriminatedUnion("action", [
     })
     .strict(),
   z.object({ action: z.literal("pendingDeletions") }).strict(),
+  z.object({ action: z.literal("pendingEnrollments") }).strict(),
   z.object({ action: z.literal("deletionApplied"), readerId: id }).strict(),
   z
     .object({
@@ -83,6 +84,12 @@ export async function POST(request: Request) {
   if (data.action === "pendingDeletions") {
     const rows = await db.prepare("SELECT readerId FROM k30_pending_deletions ORDER BY requestedAt LIMIT 90").all<{ readerId: number }>();
     return reply({ readerIds: rows.results.map((row) => row.readerId) });
+  }
+  if (data.action === "pendingEnrollments") {
+    const rows = await db.prepare(
+      "SELECT id AS readerId, name FROM members WHERE archivedAt IS NULL AND fingerprintEnrolled=0 ORDER BY id",
+    ).all<{ readerId: number; name: string }>();
+    return reply({ members: rows.results });
   }
   if (data.action === "deletionApplied") {
     const row = await db.prepare("DELETE FROM k30_pending_deletions WHERE readerId=? RETURNING readerId").bind(data.readerId).first();

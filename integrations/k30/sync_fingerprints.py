@@ -25,6 +25,8 @@ STORE = Path(__file__).resolve().parents[2] / ".k30-private" / "fingerprints.dpa
 LOCK = STORE.with_name("fingerprint-bridge.lock")
 DPAPI_NO_UI = 0x1
 LAST_STATUS = {}
+LAST_REPORTED = {}
+LAST_ACKNOWLEDGED = {}
 
 
 def acquire_single_instance():
@@ -143,6 +145,36 @@ def sync_name(connection, user, name, apply):
     return f"K30 name set to {device_name}"
 
 
+def create_pending_users(connection, users, candidates, apply):
+    """Create empty device users so staff can enroll directly under the app's ID."""
+    known = {user.user_id for user in users}
+    next_uid = max((user.uid for user in users), default=0) + 1
+    for member in candidates:
+        key = str(member["readerId"])
+        if key in known:
+            continue
+        name = member["name"]
+        if not isinstance(name, str) or not name.strip():
+            raise RuntimeError(f"Gym Desk returned an invalid name for ID {key}.")
+        device_name = name.strip().encode(connection.encoding)[:24].decode(
+            connection.encoding, errors="ignore"
+        ).strip()
+        if not device_name or next_uid > 65535:
+            raise RuntimeError(f"Cannot create K30 user for ID {key}.")
+        if not apply:
+            print(f"ID {key}: would create K30 user for fingerprint enrollment", flush=True)
+            continue
+        connection.set_user(uid=next_uid, user_id=key, name=device_name)
+        matches = [user for user in connection.get_users() if user.user_id == key]
+        if len(matches) != 1 or matches[0].uid != next_uid or matches[0].name != device_name:
+            raise RuntimeError(f"K30 user creation readback failed for ID {key}.")
+        users.append(matches[0])
+        known.add(key)
+        print(f"ID {key}: created K30 user for fingerprint enrollment", flush=True)
+        next_uid += 1
+    return users
+
+
 def reconcile_user(connection, user, allowed, store, apply):
     key = user.user_id
     current = user_fingers(connection, user.uid)
@@ -235,10 +267,18 @@ def sync_once(args, serial, token, site_token):
         users = apply_deletions(
             connection, connection.get_users(), store, args, serial, token, site_token
         )
+        candidates = call_api(args.url, serial, token, site_token, {
+            "action": "pendingEnrollments"
+        })["members"]
+        if args.reader_id:
+            candidates = [member for member in candidates if member["readerId"] == args.reader_id]
+        users = create_pending_users(connection, users, candidates, args.apply)
         if args.reader_id:
             users = [user for user in users if user.user_id == str(args.reader_id)]
         else:
             users = [user for user in users if user.user_id.isdecimal()]
+        pending_ids = {str(member["readerId"]) for member in candidates}
+        users.sort(key=lambda user: (user.user_id not in pending_ids, int(user.user_id)))
         for offset in range(0, len(users), 90):
             batch = users[offset:offset + 90]
             result = call_api(args.url, serial, token, site_token, {
@@ -261,19 +301,23 @@ def sync_once(args, serial, token, site_token):
                         enrolled = bool(user_fingers(connection, user.uid)) or bool(
                             store["users"].get(user.user_id, {}).get("fingers")
                         )
-                        call_api(args.url, serial, token, site_token, {
-                            "action": "fingerprintStatus", "readerId": int(user.user_id),
-                            "enrolled": enrolled,
-                        })
+                        if LAST_REPORTED.get(user.user_id) != enrolled:
+                            call_api(args.url, serial, token, site_token, {
+                                "action": "fingerprintStatus", "readerId": int(user.user_id),
+                                "enrolled": enrolled,
+                            })
+                            LAST_REPORTED[user.user_id] = enrolled
                     if args.apply and not outcome.startswith("waiting for fingerprint enrollment on K30"):
-                        call_api(args.url, serial, token, site_token, {
-                            "action": "acknowledge", "readerId": int(user.user_id),
-                            "revision": permission["revision"],
-                            "receiptId": str(uuid.uuid5(
-                                uuid.NAMESPACE_URL,
-                                f"gym-desk/k30/{serial}/{user.user_id}/{permission['revision']}/applied",
-                            )), "outcome": "applied",
-                        })
+                        if LAST_ACKNOWLEDGED.get(user.user_id) != permission["revision"]:
+                            call_api(args.url, serial, token, site_token, {
+                                "action": "acknowledge", "readerId": int(user.user_id),
+                                "revision": permission["revision"],
+                                "receiptId": str(uuid.uuid5(
+                                    uuid.NAMESPACE_URL,
+                                    f"gym-desk/k30/{serial}/{user.user_id}/{permission['revision']}/applied",
+                                )), "outcome": "applied",
+                            })
+                            LAST_ACKNOWLEDGED[user.user_id] = permission["revision"]
                 except Exception as error:
                     print(f"ID {user.user_id}: FAILED: {error}", file=sys.stderr, flush=True)
                     if args.apply:
@@ -301,7 +345,7 @@ def main():
     parser.add_argument("--reader-id", type=int)
     parser.add_argument("--apply", action="store_true", help="Make changes; default previews only")
     parser.add_argument("--watch", action="store_true")
-    parser.add_argument("--interval", type=int, default=15)
+    parser.add_argument("--interval", type=int, default=2)
     args = parser.parse_args()
     url = urllib.parse.urlsplit(args.url)
     local = url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost", "::1")
@@ -309,8 +353,8 @@ def main():
         parser.error("Use a loopback HTTP or HTTPS Gym Desk /api/k30 URL.")
     if args.reader_id is not None and not 1 <= args.reader_id <= 2147483647:
         parser.error("--reader-id must be a positive numeric ID.")
-    if args.watch and (not args.apply or args.interval < 15):
-        parser.error("--watch requires --apply and --interval of at least 15 seconds.")
+    if args.watch and (not args.apply or args.interval < 2):
+        parser.error("--watch requires --apply and --interval of at least 2 seconds.")
     serial = os.environ.get("K30_DEVICE_SERIAL", "")
     token = os.environ.get("K30_BRIDGE_TOKEN", "")
     site_token = os.environ.get("K30_SITES_TOKEN", "")

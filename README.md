@@ -8,7 +8,7 @@ An internal front desk for Lucky’s Fitness Gym in Boisar. The Vercel app uses 
    The next reader ID starts at the number of stored members plus one, including archived members (for example, five records → `LFG-006`). If that number belongs to an existing member, Gym Desk uses the next free number. An ID still pending K30 deletion cannot be reused until the bridge finishes removing the old device user.
 2. Save the subscription details. Choose **Pay later** if the member has not paid yet; their record remains available with a **Payment pending** badge. The **Finance** tab lists outstanding balances and lets an owner or finance user record a payment when it arrives. Recording the full balance clears the badge; partial payments remain pending until the agreed price is reached. Use the start date to schedule an activation. Membership covers the displayed last day in Asia/Kolkata. Renewals default to the day after the latest term or today if it has expired. A pause takes effect immediately and does not extend a term.
    On a member page, an owner or finance user can choose **Fully paid** after recording an agreed discounted payment. Gym Desk sets the agreed subscription price to the amount already received; it does not add a payment. The pending badge clears and K30 access follows the discounted price on the next successful bridge sync. For example, a ₹4,500 plan with ₹4,200 received can be settled at ₹4,200 with a ₹300 discount. If a payment was recorded by mistake, an owner or finance user can remove its individual record after typing **DELETE**. Removing a Gym Desk payment record does not refund money and can change K30 access on the next successful bridge sync. Subscription deletion is unavailable.
-3. On the K30 Pro, enroll the member's finger under the reader ID shown in Gym Desk. The fingerprint bridge checks the device about every 15 seconds and reports whether a template is present. The setup screen shows an animated check when enrollment is confirmed. **Finish later** keeps the member and subscription; reopen their profile and choose **Set up fingerprint** to continue. If a fee is still due, Gym Desk warns before opening setup. Enrollment can proceed, but the bridge encrypts a local backup and removes the template from the K30 until the subscription is paid and active. Door access remains blocked in the meantime. Gym Desk stores only the enrollment status, never the fingerprint template. The profile shows whether the current K30 access settings have been confirmed.
+3. On the K30 Pro, enroll the member's finger under the reader ID shown in Gym Desk. The fingerprint bridge creates the K30 user and checks the device every few seconds for a template. The setup screen shows an animated check when enrollment is confirmed. **Finish later** keeps the member and subscription; reopen their profile and choose **Set up fingerprint** to continue. If a fee is still due, Gym Desk warns before opening setup. Enrollment can proceed, but the bridge encrypts a local backup and removes the template from the K30 until the subscription is paid and active. Door access remains blocked in the meantime. Gym Desk stores only the enrollment status, never the fingerprint template. The profile shows whether the current K30 access settings have been confirmed.
    The Members list shows the current member count, a fingerprint status column, and a **Fingerprint pending** filter. Sort the list by name or numeric reader ID to find a member quickly.
 4. Use **Door simulator** to check the numeric ID against the app's access rules. The simulation checks payment, pause status, and recorded fingerprint enrollment; it does not scan the terminal or unlock a door. Successful simulations appear under simulated check-ins.
 5. Use **Attendance → Check in** for an actual visit observed by staff. Overview totals use these successful check-ins. The dashboard's **Today's arrivals** section shows recent real check-ins with the member's photo, name, reader ID, phone, time, and a link to their profile. While the dashboard is open, it checks for new arrivals every two seconds and briefly highlights a new check-in. Choose **Simulated check-ins** in Attendance to review successful test scans.
@@ -223,7 +223,7 @@ run from the repository root with the same K30 bridge environment variables:
 
 ```sh
 python integrations/k30/sync_fingerprints.py --host DEVICE_IP
-python integrations/k30/sync_fingerprints.py --host DEVICE_IP --apply --watch --interval 15
+python integrations/k30/sync_fingerprints.py --host DEVICE_IP --apply --watch --interval 2
 ```
 
 On the Windows test computer, `scripts/run-k30-fingerprint-bridge.ps1`
@@ -234,8 +234,9 @@ account, which is required to read the DPAPI fingerprint backup. Keep the local
 Gym Desk server running; the watcher retries if the server or device is briefly
 unavailable. Update the task's device IP if the K30 address changes.
 
-The first command previews changes. The watcher checks Gym Desk permissions
-every 15 seconds. A paused, expired, or unsubscribed member has their K30
+The first command previews changes. The watcher creates missing K30 users for
+members awaiting fingerprint enrollment and checks the device every few seconds.
+A paused, expired, or unsubscribed member has their K30
 fingerprint removed; an active member has their saved template restored. It
 checks the device after each change before acknowledging the app. Enrollment
 for an active member can be done on the K30 directly. For a blocked member,

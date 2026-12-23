@@ -22,5 +22,5 @@ if (-not $env:K30_BRIDGE_TOKEN -or -not $env:K30_DEVICE_SERIAL) {
 
 $target = if ($env:K30_APP_URL) { $env:K30_APP_URL } else { 'http://127.0.0.1:5173/api/k30' }
 & $python -u -B (Join-Path $repo 'integrations\k30\sync_fingerprints.py') `
-  --host $DeviceHost --url $target --apply --watch --interval 15
+  --host $DeviceHost --url $target --apply --watch --interval 2
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
