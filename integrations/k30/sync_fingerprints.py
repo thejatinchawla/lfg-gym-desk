@@ -407,6 +407,10 @@ def apply_deletions(connection, users, store, args, serial, token, site_token):
         call_api(args.url, serial, token, site_token, {
             "action": "deletionApplied", "readerId": reader_id,
         })
+        LAST_STATUS.pop(key, None)
+        for cache in (LAST_REPORTED, LAST_ACKNOWLEDGED):
+            for cached_key in [item for item in cache if item[0] == key]:
+                del cache[cached_key]
         print(f"ID {key}: deleted from K30 and encrypted fingerprint backup", flush=True)
     return [user for user in connection.get_users() if user.user_id.isdecimal()]
 
@@ -454,6 +458,7 @@ def sync_once(args, serial, token, site_token, target_id=None):
                 raise RuntimeError("Incomplete permission response; no changes made.")
             for user in batch:
                 permission = permissions[int(user.user_id)]
+                cache_key = (user.user_id, user.uid)
                 try:
                     current = fingers_by_uid.get(user.uid, [])
                     outcome = reconcile_user(connection, user, permission["allowed"], store, args.apply, current)
@@ -467,14 +472,14 @@ def sync_once(args, serial, token, site_token, target_id=None):
                         enrolled = bool(current) or bool(
                             store["users"].get(user.user_id, {}).get("fingers")
                         )
-                        if LAST_REPORTED.get(user.user_id) != enrolled:
+                        if LAST_REPORTED.get(cache_key) != enrolled:
                             call_api(args.url, serial, token, site_token, {
                                 "action": "fingerprintStatus", "readerId": int(user.user_id),
                                 "enrolled": enrolled,
                             })
-                            LAST_REPORTED[user.user_id] = enrolled
+                            LAST_REPORTED[cache_key] = enrolled
                     if args.apply and not outcome.startswith("waiting for fingerprint enrollment on K30"):
-                        if LAST_ACKNOWLEDGED.get(user.user_id) != permission["revision"]:
+                        if LAST_ACKNOWLEDGED.get(cache_key) != permission["revision"]:
                             call_api(args.url, serial, token, site_token, {
                                 "action": "acknowledge", "readerId": int(user.user_id),
                                 "revision": permission["revision"],
@@ -483,7 +488,7 @@ def sync_once(args, serial, token, site_token, target_id=None):
                                     f"gym-desk/k30/{serial}/{user.user_id}/{permission['revision']}/applied",
                                 )), "outcome": "applied",
                             })
-                            LAST_ACKNOWLEDGED[user.user_id] = permission["revision"]
+                            LAST_ACKNOWLEDGED[cache_key] = permission["revision"]
                 except Exception as error:
                     print(f"ID {user.user_id}: FAILED: {error}", file=sys.stderr, flush=True)
                     if args.apply:
