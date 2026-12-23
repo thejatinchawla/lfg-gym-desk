@@ -36,6 +36,47 @@ LAST_STATUS = {}
 LAST_REPORTED = {}
 LAST_ACKNOWLEDGED = {}
 WAKE = threading.Event()
+WORK_LOCK = threading.Lock()
+PENDING_IDS = set()
+FULL_SYNC_PENDING = False
+
+
+def request_sync(reader_id=None):
+    global FULL_SYNC_PENDING
+    with WORK_LOCK:
+        if reader_id is None:
+            FULL_SYNC_PENDING = True
+        else:
+            PENDING_IDS.add(reader_id)
+        WAKE.set()
+
+
+def take_sync_request():
+    global FULL_SYNC_PENDING
+    with WORK_LOCK:
+        if PENDING_IDS:
+            reader_id = PENDING_IDS.pop()
+        elif FULL_SYNC_PENDING:
+            reader_id = None
+            FULL_SYNC_PENDING = False
+        else:
+            WAKE.clear()
+            return False, None
+        if not PENDING_IDS and not FULL_SYNC_PENDING:
+            WAKE.clear()
+        return True, reader_id
+
+
+def enrollment_reader_id(packet):
+    """Read the numeric ID from a successful EF_ENROLLFINGER event."""
+    if len(packet) < 30:
+        return None
+    result, template_size = unpack("<HH", packet[16:20])
+    raw_id = packet[20:29].split(b"\0", 1)[0]
+    if result or not template_size or not raw_id.isdigit():
+        return None
+    reader_id = int(raw_id)
+    return reader_id if 1 <= reader_id <= 2147483647 else None
 
 
 def seconds_until_india_midnight():
@@ -55,7 +96,7 @@ def watch_enrollments(args, serial):
                 raise RuntimeError("K30 serial mismatch in enrollment listener.")
             connection.reg_event(const.EF_ENROLLFINGER | const.EF_ENROLLUSER)
             connection._ZK__sock.settimeout(30)
-            WAKE.set()  # Reconcile anything saved while the listener was disconnected.
+            request_sync()  # Reconcile anything saved while the listener was disconnected.
             print("K30 live enrollment listener connected.", flush=True)
             while True:
                 try:
@@ -71,8 +112,9 @@ def watch_enrollments(args, serial):
                     continue
                 connection._ZK__ack_ok()
                 if event & (const.EF_ENROLLFINGER | const.EF_ENROLLUSER):
-                    print("K30 enrollment event received; verifying templates.", flush=True)
-                    WAKE.set()
+                    reader_id = enrollment_reader_id(packet) if event & const.EF_ENROLLFINGER else None
+                    print(f"K30 enrollment event received for ID {reader_id or 'unknown'}; verifying templates.", flush=True)
+                    request_sync(reader_id)
         except Exception as error:
             print(f"K30 enrollment listener failed: {error}; reconnecting.", file=sys.stderr, flush=True)
         finally:
@@ -104,7 +146,7 @@ def watch_access_changes(token):
             joined = json.loads(ws.recv())
             if joined.get("event") != "phx_reply" or joined.get("payload", {}).get("status") != "ok":
                 raise RuntimeError("Realtime channel rejected the bridge.")
-            WAKE.set()  # Catch changes missed while disconnected.
+            request_sync()  # Catch changes missed while disconnected.
             print("Gym Desk live access listener connected.", flush=True)
             while True:
                 try:
@@ -127,7 +169,7 @@ def watch_access_changes(token):
                     continue
                 expected = hmac.new(token.encode(), at.encode(), hashlib.sha256).hexdigest()
                 if age <= 300 and hmac.compare_digest(signature, expected):
-                    WAKE.set()
+                    request_sync()
         except Exception as error:
             print(f"Gym Desk access listener failed: {error}; reconnecting.", file=sys.stderr, flush=True)
         finally:
@@ -285,9 +327,10 @@ def create_pending_users(connection, users, candidates, apply):
     return users
 
 
-def reconcile_user(connection, user, allowed, store, apply):
+def reconcile_user(connection, user, allowed, store, apply, current=None):
     key = user.user_id
-    current = user_fingers(connection, user.uid)
+    if current is None:
+        current = user_fingers(connection, user.uid)
     saved = store["users"].get(key)
     if saved and saved.get("uid") != user.uid:
         raise RuntimeError(f"ID {key} has a different device UID than its saved fingerprints.")
@@ -368,25 +411,37 @@ def apply_deletions(connection, users, store, args, serial, token, site_token):
     return [user for user in connection.get_users() if user.user_id.isdecimal()]
 
 
-def sync_once(args, serial, token, site_token):
+def sync_once(args, serial, token, site_token, target_id=None):
+    started = time.monotonic()
     store = load_store(serial)
     connection = ZK(args.host, port=args.port, timeout=10, ommit_ping=True).connect()
     try:
         if connection.get_serialnumber().strip() != serial:
             raise RuntimeError("K30 serial mismatch; no changes made.")
-        users = apply_deletions(
-            connection, connection.get_users(), store, args, serial, token, site_token
-        )
-        candidates = call_api(args.url, serial, token, site_token, {
-            "action": "pendingEnrollments"
-        })["members"]
-        if args.reader_id:
-            candidates = [member for member in candidates if member["readerId"] == args.reader_id]
-        users = create_pending_users(connection, users, candidates, args.apply)
-        if args.reader_id:
-            users = [user for user in users if user.user_id == str(args.reader_id)]
+        selected_id = target_id or args.reader_id
+        if target_id is not None:
+            users = connection.get_users()
+            candidates = []
+        else:
+            users = apply_deletions(
+                connection, connection.get_users(), store, args, serial, token, site_token
+            )
+            candidates = call_api(args.url, serial, token, site_token, {
+                "action": "pendingEnrollments"
+            })["members"]
+            if args.reader_id:
+                candidates = [member for member in candidates if member["readerId"] == args.reader_id]
+            users = create_pending_users(connection, users, candidates, args.apply)
+        if selected_id:
+            users = [user for user in users if user.user_id == str(selected_id)]
         else:
             users = [user for user in users if user.user_id.isdecimal()]
+        if target_id is not None and len(users) != 1:
+            raise RuntimeError(f"Enrollment event ID {target_id} has no unique K30 user.")
+        all_fingers = connection.get_templates()
+        fingers_by_uid = {}
+        for finger in all_fingers:
+            fingers_by_uid.setdefault(finger.uid, []).append(finger)
         pending_ids = {str(member["readerId"]) for member in candidates}
         users.sort(key=lambda user: (user.user_id not in pending_ids, int(user.user_id)))
         for offset in range(0, len(users), 90):
@@ -400,7 +455,8 @@ def sync_once(args, serial, token, site_token):
             for user in batch:
                 permission = permissions[int(user.user_id)]
                 try:
-                    outcome = reconcile_user(connection, user, permission["allowed"], store, args.apply)
+                    current = fingers_by_uid.get(user.uid, [])
+                    outcome = reconcile_user(connection, user, permission["allowed"], store, args.apply, current)
                     name_outcome = sync_name(connection, user, permission.get("name"), args.apply)
                     if name_outcome:
                         outcome += "; " + name_outcome
@@ -408,7 +464,7 @@ def sync_once(args, serial, token, site_token):
                         print(f"ID {user.user_id}: {outcome}", flush=True)
                     LAST_STATUS[user.user_id] = outcome
                     if args.apply and permission.get("name") is not None:
-                        enrolled = bool(user_fingers(connection, user.uid)) or bool(
+                        enrolled = bool(current) or bool(
                             store["users"].get(user.user_id, {}).get("fingers")
                         )
                         if LAST_REPORTED.get(user.user_id) != enrolled:
@@ -445,6 +501,8 @@ def sync_once(args, serial, token, site_token):
                     raise
     finally:
         connection.disconnect()
+        if args.watch:
+            print(f"K30 sync {'ID ' + str(target_id) if target_id else 'all users'} finished in {time.monotonic() - started:.2f}s.", flush=True)
 
 
 def main():
@@ -478,19 +536,26 @@ def main():
             parser.error("Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY for live updates.")
         threading.Thread(target=watch_enrollments, args=(args, serial), daemon=True).start()
         threading.Thread(target=watch_access_changes, args=(token,), daemon=True).start()
+        request_sync()
     while True:
-        WAKE.clear()
+        if args.watch:
+            if not WAKE.wait(seconds_until_india_midnight()):
+                request_sync()
+            ready, target_id = take_sync_request()
+            if not ready:
+                continue
+        else:
+            target_id = None
         try:
-            sync_once(args, serial, token, site_token)
-            failed = False
+            sync_once(args, serial, token, site_token, target_id)
         except Exception as error:
             print(f"K30 fingerprint sync failed: {error}", file=sys.stderr, flush=True)
             if not args.watch:
                 sys.exit(1)
-            failed = True
+            time.sleep(2)
+            request_sync()
         if not args.watch:
             return
-        WAKE.wait(2 if failed else seconds_until_india_midnight())
 
 
 if __name__ == "__main__":

@@ -323,6 +323,39 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     const timer = setTimeout(() => setArrivalHighlight(null), 12000);
     return () => clearTimeout(timer);
   }, [arrivalHighlight]);
+  useEffect(() => {
+    if (panel?.kind !== "enroll") return;
+    const id = panel.member?.id ?? memberPageId;
+    if (!id) return;
+    const controller = new AbortController();
+    const refreshFingerprint = async () => {
+      if (document.hidden) return;
+      try {
+        const response = await fetch(`/api/members/${id}/fingerprint`, {
+          cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const result = await response.json() as Pick<Member, "id" | "fingerprintEnrolled" | "fingerprintCheckedAt">;
+        if (controller.signal.aborted) return;
+        setDesk((current) => current && ({
+          ...current,
+          members: current.members.map((member) => member.id === result.id
+            ? { ...member, fingerprintEnrolled: result.fingerprintEnrolled, fingerprintCheckedAt: result.fingerprintCheckedAt }
+            : member),
+        }));
+      } catch {
+        // The regular desk refresh remains available after a reconnect or focus.
+      }
+    };
+    void refreshFingerprint();
+    window.addEventListener("gym-desk:changed", refreshFingerprint);
+    document.addEventListener("visibilitychange", refreshFingerprint);
+    return () => {
+      controller.abort();
+      window.removeEventListener("gym-desk:changed", refreshFingerprint);
+      document.removeEventListener("visibilitychange", refreshFingerprint);
+    };
+  }, [panel?.kind, panel?.member?.id, memberPageId]);
   function go(next: Tab) {
     setArrivalEvents(null);
     setArrivalHighlight(null);

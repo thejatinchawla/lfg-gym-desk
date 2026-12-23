@@ -131,6 +131,7 @@ export class GymDatabase {
       const accessChanged = statements.some((statement, index) =>
         /^\s*(INSERT|UPDATE|DELETE)\b/i.test(statement.toRequest().sql) &&
         /\b(members|terms|payments|k30_pending_deletions)\b/i.test(statement.toRequest().sql) &&
+        !/^\s*UPDATE\s+members\s+SET\s+fingerprintEnrolled\s*=/i.test(statement.toRequest().sql) &&
         results[index].meta.changes > 0,
       );
       try {
