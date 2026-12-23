@@ -53,6 +53,8 @@ export type Term = {
   end: string;
   listPricePaise: number | null;
   agreedPricePaise: number | null;
+  fingerprintAccessApprovedAt: string | null;
+  fingerprintAccessApprovedBy: string | null;
 };
 export type Entry = {
   id: string;

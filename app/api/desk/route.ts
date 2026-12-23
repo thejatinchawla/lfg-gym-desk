@@ -199,6 +199,18 @@ export async function POST(request: Request) {
       .first();
     return row ? reply(row) : error("Member not found.", 404);
   }
+  if (b.action === "approveFingerprintAccess") {
+    if (typeof b.termId !== "string") return error("Choose a subscription.");
+    const row = await db.prepare(`
+      UPDATE terms t SET fingerprintAccessApprovedAt=COALESCE(t.fingerprintAccessApprovedAt, ?),
+        fingerprintAccessApprovedBy=COALESCE(t.fingerprintAccessApprovedBy, ?)
+      FROM members m WHERE t.id=? AND t.member=? AND m.id=t.member
+        AND m.archivedAt IS NULL AND m.role='member' AND t."end">?
+        AND COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0)<${termPriceSql("t")}
+      RETURNING t.id
+    `).bind(new Date().toISOString(), actor.user.userId, b.termId, id, gymDay()).first();
+    return row ? reply({ approved: true }) : error("The unpaid subscription is unavailable.", 409);
+  }
   if (b.action === "replaceFingerprint") {
     const [updated] = await db.batch([
       db.prepare("UPDATE members SET fingerprintEnrolled=0, fingerprintCheckedAt=NULL WHERE id=? AND archivedAt IS NULL RETURNING id").bind(id),
@@ -406,7 +418,7 @@ export async function POST(request: Request) {
       WHEN m.role IN ('owner','trainer','employee') THEN
         CASE WHEN ?='simulated' AND m.fingerprintEnrolled=0 THEN 'Fingerprint not enrolled' ELSE 'Granted' END
       WHEN EXISTS(SELECT 1 FROM terms t WHERE t.member=m.id AND t.start<=? AND t."end">?
-        AND COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0)>=${termPriceSql("t")}) THEN
+        AND (t.fingerprintAccessApprovedAt IS NOT NULL OR COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0)>=${termPriceSql("t")})) THEN
         CASE WHEN ?='simulated' AND m.fingerprintEnrolled=0 THEN 'Fingerprint not enrolled' ELSE 'Granted' END
       WHEN EXISTS(SELECT 1 FROM terms t WHERE t.member=m.id AND t.start<=? AND t."end">?) THEN 'Payment due'
       WHEN EXISTS(SELECT 1 FROM terms WHERE member=m.id AND start>?) THEN 'Scheduled'

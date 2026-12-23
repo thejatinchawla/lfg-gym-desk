@@ -439,7 +439,13 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   const status = (m: Member) => membership(m, terms, payments, today, paidTermIds);
   const pendingTerms = (m: Member) =>
     m.archivedAt || feeExempt(m.role) ? [] : terms.filter((t) => t.member === m.id && !termSettled(t, payments, paidTermIds));
-  const needsFingerprintWarning = (m: Member) => pendingTerms(m).length > 0;
+  const fingerprintTerm = (m: Member) => terms.find((t) => t.member === m.id && t.start <= today && today < t.end)
+    ?? terms.filter((t) => t.member === m.id && t.start > today).sort((a, b) => a.start.localeCompare(b.start))[0];
+  const needsFingerprintWarning = (m: Member) => {
+    const term = fingerprintTerm(m);
+    return Boolean(!m.archivedAt && !feeExempt(m.role) && term && !term.fingerprintAccessApprovedAt && !termSettled(term, payments, paidTermIds));
+  };
+  const fingerprintAccessApproved = (m: Member) => Boolean(fingerprintTerm(m)?.fingerprintAccessApprovedAt);
   const outstanding = terms.filter((t) => {
     const member = members.find((m) => m.id === t.member);
     return member && !member.archivedAt && !feeExempt(member.role) && !termSettled(t, payments, paidTermIds);
@@ -484,7 +490,9 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     : "");
   const resumeMessage = (member: Member) => {
     const next = membership({ ...member, paused: 0 }, terms, payments, today, paidTermIds);
-    if (next === "Payment due") return "Member resumed. Access stays blocked until the listed or agreed price is paid.";
+    if (next === "Payment due") return fingerprintAccessApproved(member)
+      ? "Member resumed. Fingerprint access follows the approval for this subscription on the next K30 sync. The balance is still due."
+      : "Member resumed. Confirm fingerprint access or record full payment to enable the K30 fingerprint.";
     if (next === "Scheduled") return "Member resumed. Access starts when the paid subscription begins.";
     if (next !== "Active" && next !== "Free access") return "Member resumed. An active paid subscription is required for access.";
     if (!member.fingerprintEnrolled) return "Member resumed. Enroll their fingerprint on the K30 before it can work.";
@@ -1157,15 +1165,20 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
       {memberPageId && desk && !profile && <main className="member-workspace"><h1>Member not found</h1><p>This member may have been deleted.</p><Link href="/">Back to Gym Desk</Link></main>}
       {fingerprintWarning && (
         <Dialog title="Membership fee pending" close={() => setFingerprintWarning(null)}>
-          <p>{fingerprintWarning.name} has not paid the full membership fee. You can enroll their fingerprint now, but door access will remain blocked until the subscription is fully paid and active.</p>
-          <p>The K30 bridge will keep an encrypted backup of the fingerprint and remove it from the terminal while access is blocked. It will restore the fingerprint on a successful sync once the subscription is paid and active.</p>
+          <p>{fingerprintWarning.name} has not paid the full membership fee. Confirming will allow their fingerprint to work on the K30 during this subscription once it is saved, even while the balance is unpaid.</p>
+          <p>The unpaid balance will remain visible. A paused, expired, or not yet active subscription will still prevent door access.</p>
           <div className="actions">
-            <button type="button" onClick={() => setFingerprintWarning(null)}>Cancel</button>
-            <button type="button" className="primary" onClick={() => {
+            <button type="button" disabled={busy} onClick={() => setFingerprintWarning(null)}>Cancel</button>
+            <button type="button" className="primary" disabled={busy} onClick={() => {
               const member = fingerprintWarning;
-              setFingerprintWarning(null);
-              open({ kind: "enroll", member });
-            }}>Proceed to fingerprint setup</button>
+              const term = fingerprintTerm(member);
+              if (!term) return;
+              void save<{ approved: boolean }>({ action: "approveFingerprintAccess", member: member.id, termId: term.id }, () => {
+                setFingerprintWarning(null);
+                open({ kind: "enroll", member });
+                setMessage("Fingerprint access approved for this subscription. The K30 is updating now.");
+              });
+            }}>Confirm fingerprint access</button>
           </div>
         </Dialog>
       )}
@@ -1335,7 +1348,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 <div className="member-card-heading"><span className="kicker">01 / ACCESS</span><h2>Fingerprint & door</h2></div>
               {!profile.archivedAt && (
                 <p>
-                  Fingerprint: <b>{profile.fingerprintResetPending ? "Removing old fingerprint" : profile.fingerprintEnrolled ? needsFingerprintWarning(profile) ? "Recorded; access blocked until payment" : "Enrolled on K30" : "Waiting for enrollment"}</b>
+                  Fingerprint: <b>{profile.fingerprintResetPending ? "Removing old fingerprint" : profile.fingerprintEnrolled ? needsFingerprintWarning(profile) ? "Recorded; confirm access while payment is due" : "Enrolled on K30" : "Waiting for enrollment"}</b>
                   {profile.fingerprintCheckedAt && " · Last checked " + timeLabel(profile.fingerprintCheckedAt)}
                 </p>
               )}
@@ -1594,11 +1607,12 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   <span className="success-tick"><Check size={35} strokeWidth={3} /></span>
                   <h3>Done</h3>
                   <p>{needsFingerprintWarning(profile)
-                    ? "Fingerprint recorded. The bridge keeps an encrypted backup and blocks door access until payment is complete."
+                    ? "Fingerprint recorded. Confirm access to let it work while payment is due."
                     : "Fingerprint enrollment confirmed by the K30."}</p>
                   {status(profile) === "Scheduled" && <p>Access starts when the subscription begins.</p>}
                   {status(profile) === "Paused" && <p>Access remains paused.</p>}
-                  {needsFingerprintWarning(profile) && <p>Access stays blocked until the listed or agreed price is paid.</p>}
+                  {needsFingerprintWarning(profile) && <button onClick={() => setFingerprintWarning(profile)}>Confirm fingerprint access</button>}
+                  {fingerprintAccessApproved(profile) && status(profile) === "Payment due" && <p>Fingerprint access approved for this subscription. The balance is still due.</p>}
                 </div>
               ) : (
                 <div className="enrollment-wait" role="status">
@@ -1609,7 +1623,8 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       ? `The bridge is preparing user ID ${profile.id} on the K30. Once it appears, save the finger under that exact numeric ID. Keep the bridge running.`
                       : "The K30 reports a completed enrollment to the bridge. Keep the bridge running while the member enrolls."}</small>
                     {status(profile) === "Scheduled" && <small>The fingerprint can be saved now; door access starts when the subscription begins.</small>}
-                    {status(profile) === "Payment due" && <small>Door access stays blocked until the listed or agreed price is paid.</small>}
+                    {needsFingerprintWarning(profile) && <small>Confirm the warning to allow fingerprint access while payment is due.</small>}
+                    {fingerprintAccessApproved(profile) && status(profile) === "Payment due" && <small>Fingerprint access is approved for this subscription while payment is due.</small>}
                   </div>
                 </div>
               )}
@@ -1664,7 +1679,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
               });
             }}>
               <p>Remove the {rupees(selectedPayment.amountPaise / 100)} {selectedPayment.method} payment recorded on {dateLabel(selectedPayment.paidOn)} for {profile.name}’s {planName(paymentTerm.plan)} subscription?</p>
-              <p>This changes Gym Desk’s balance only. It does not refund money. If the subscription becomes unpaid, K30 fingerprint access is blocked on the next successful bridge sync.</p>
+              <p>This changes Gym Desk’s balance only. It does not refund money. If the subscription becomes unpaid, K30 fingerprint access follows any approval recorded for this subscription.</p>
               <label>Type DELETE to confirm<input name="confirmText" required autoComplete="off" pattern="DELETE" /></label>
               <div className="actions">
                 <button type="button" onClick={() => setPanel({ kind: "profile", member: profile })}>Cancel</button>
@@ -1692,7 +1707,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   (result: { welcome?: string }) => {
                     setMessage(fullyPaid
                       ? `Full payment recorded. Eligible fingerprint access updates on the next K30 sync.${result.welcome === "sent" ? " WhatsApp welcome sent." : result.welcome === "failed" ? " WhatsApp welcome could not be sent." : result.welcome === "unconfigured" ? " WhatsApp welcome is not configured." : ""}`
-                      : "Partial payment recorded. Access stays blocked until the agreed price is fully paid.");
+                      : "Partial payment recorded. The remaining balance is still due; fingerprint access follows any approval for this subscription.");
                     setPanel(fullyPaid && panel.onboarding && !profile.fingerprintEnrolled
                       ? { kind: "enroll", member: profile, onboarding: true }
                       : { kind: "profile", member: profile });

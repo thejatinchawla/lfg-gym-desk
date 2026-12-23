@@ -18,7 +18,7 @@ export async function permissions(db: GymDatabase, ids: number[], now: Date) {
     .prepare(
       `
     SELECT m.id, m.name, m.role, m.paused, m.archivedAt,
-      t.plan, t.start, t."end", t.listPricePaise, t.agreedPricePaise, COALESCE(SUM(p.amountPaise), 0) AS paidPaise
+      t.plan, t.start, t."end", t.listPricePaise, t.agreedPricePaise, t.fingerprintAccessApprovedAt, COALESCE(SUM(p.amountPaise), 0) AS paidPaise
     FROM members m
     LEFT JOIN terms t ON t.member=m.id AND t.start<=? AND t."end">?
     LEFT JOIN payments p ON p.termId=t.id
@@ -39,6 +39,7 @@ export async function permissions(db: GymDatabase, ids: number[], now: Date) {
       paidPaise: number;
       agreedPricePaise: number | null;
       listPricePaise: number | null;
+      fingerprintAccessApprovedAt: string | null;
     }>();
   const rows = new Map(results.map((row) => [row.id, row]));
   return Promise.all(
@@ -46,7 +47,7 @@ export async function permissions(db: GymDatabase, ids: number[], now: Date) {
       const record = rows.get(readerId);
       const exempt = Boolean(record && feeExempt(record.role));
       const paid = Boolean(record?.plan && record.paidPaise >= (record.agreedPricePaise ?? record.listPricePaise ?? planPricePaise(record.plan)));
-      const allowed = Boolean(record && !record.archivedAt && !record.paused && (exempt || (record.end && paid)));
+      const allowed = Boolean(record && !record.archivedAt && !record.paused && (exempt || (record.end && (paid || record.fingerprintAccessApprovedAt))));
       const expiresAt = allowed && !exempt
         ? new Date(record!.end + "T00:00:00+05:30").toISOString()
         : null;
