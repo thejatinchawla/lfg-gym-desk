@@ -77,6 +77,13 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
   const selectedSale = activeProducts.find((product) => product.id === saleProduct) ?? activeProducts[0];
   const selectedStock = ownerDesk?.products.find((product) => product.id === stockProduct) ?? ownerDesk?.products[0];
   const stockUnits = desk.products.reduce((sum, product) => sum + product.stock, 0);
+  const stockValue = ownerDesk?.products.reduce(
+    (total, product) => ({
+      retailPaise: total.retailPaise + product.stock * product.sellPricePaise,
+      supplierPaise: total.supplierPaise + product.stock * product.supplierPricePaise,
+    }),
+    { retailPaise: 0, supplierPaise: 0 },
+  );
 
   useEffect(() => {
     if (!activeForm) return;
@@ -220,7 +227,15 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
           <button type="button" onClick={() => openForm("settlement")}>Pay {desk.supplierName}</button>
         </div>}
         <div className={`supplement-stats${desk.role === "supplier" ? " supplier-stats" : ""}`}>
-          <div className="stat"><span>Stock remaining</span><strong>{stockUnits}</strong><small>Units across {desk.products.length} products</small></div>
+          <div className="stat">
+            <span>Stock remaining</span>
+            <strong>{stockUnits}</strong>
+            <small>Units across {desk.products.length} products</small>
+            {stockValue && <small>
+              Retail value: <b>{rupees(stockValue.retailPaise)}</b><br />
+              Supplier value: <b>{rupees(stockValue.supplierPaise)}</b>
+            </small>}
+          </div>
           {desk.role === "owner" ? <>
             <div className="stat"><span>Units sold</span><strong>{desk.summary.soldUnits}</strong><small>{rupees(desk.summary.revenuePaise)} in sales · {desk.summary.freeUnits} free items</small></div>
             <div className="stat"><span>My commission</span><strong>{rupees(desk.summary.commissionPaise)}</strong><small>Selling value less supplier amount</small></div>
