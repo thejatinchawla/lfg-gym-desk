@@ -9,6 +9,7 @@ import { staffLabels, type Role } from "../lib/staff";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMobileMenuFocus } from "./use-mobile-menu-focus";
 import { useOverviewCheckInHighlight } from "./check-in-toast";
+import { deskTabHref, type DeskTab } from "../lib/desk-navigation";
 import {
   Activity,
   ArrowRight,
@@ -60,7 +61,7 @@ const tabs = [
   { name: "Door simulator", icon: FingerprintPattern },
   { name: "Staff & backup", icon: Users },
 ] as const;
-type Tab = (typeof tabs)[number]["name"];
+type Tab = DeskTab;
 type Panel = {
   kind: "create" | "edit" | "term" | "enroll" | "profile" | "delete" | "manual" | "payment" | "deletePayment";
   termId?: string;
@@ -197,7 +198,7 @@ async function api<T = Desk>(body?: Record<string, unknown>): Promise<T> {
   return result;
 }
 
-export default function DeskApp({ role, memberPageId, initialAction, initialTermId }: { role: Role; memberPageId?: number; initialAction?: "edit" | "term" | "enroll" | "payment" | "delete"; initialTermId?: string }) {
+export default function DeskApp({ role, memberPageId, initialAction, initialTermId, initialTab }: { role: Role; memberPageId?: number; initialAction?: "edit" | "term" | "enroll" | "payment" | "delete"; initialTermId?: string; initialTab?: Tab }) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -217,8 +218,8 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   }, [menuOpen]);
   const canManageMembers = role !== "finance";
   const canRecordPayments = role !== "front_desk";
-  const [desk, setDesk] = useState<Desk | null>(null),
-    [tab, setTab] = useState<Tab>(role === "finance" ? "Finance" : "Overview");
+  const [desk, setDesk] = useState<Desk | null>(null);
+  const tab = initialTab ?? (role === "finance" ? "Finance" : "Overview");
   useOverviewCheckInHighlight(!memberPageId && tab === "Overview");
   const [panel, setPanel] = useState<Panel | null>(memberPageId ? { kind: initialAction ?? "profile", termId: initialTermId, onboarding: initialAction === "term" || initialAction === "enroll" } : null),
     [search, setSearch] = useState(""),
@@ -352,7 +353,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     setArrivalHighlight(null);
     setArrivalError(false);
     setAttendanceSource("manual");
-    setTab(next);
+    if (!memberPageId) router.push(deskTabHref(next));
     setSearch("");
     setFilter("");
     setMessage("");
@@ -736,7 +737,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 aria-current={(memberPageId ? t.name === (role === "finance" ? "Finance" : "Members") : tab === t.name) ? "page" : undefined}
                 className={(memberPageId ? t.name === (role === "finance" ? "Finance" : "Members") : tab === t.name) ? "selected" : ""}
                 key={t.name}
-                onClick={() => { setMenuOpen(false); if (memberPageId) router.push("/"); else go(t.name); }}
+                onClick={() => { setMenuOpen(false); if (memberPageId) router.push(deskTabHref(t.name)); else go(t.name); }}
               >
                 <t.icon size={18} />
                 {t.name}

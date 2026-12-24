@@ -4,9 +4,10 @@ import { requireGymUser } from "./gym-auth";
 import { getDeskActor } from "./staff-auth";
 import { getSupplementActor } from "../lib/supplements";
 import { redirect } from "next/navigation";
+import { deskTabFromSlug } from "../lib/desk-navigation";
 
 export const dynamic = "force-dynamic";
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ tab?: string | string[] }> }) {
   await requireGymUser();
   const actor = await getDeskActor();
   if (!actor) {
@@ -18,5 +19,10 @@ export default async function Page() {
       </main>
     );
   }
-  return <DeskApp role={actor.role} />;
+  const requested = (await searchParams).tab;
+  const tab = deskTabFromSlug(typeof requested === "string" ? requested : undefined);
+  const initialTab = actor.role === "finance" ? "Finance"
+    : tab === "Finance" || (actor.role === "front_desk" && tab === "Staff & backup") ? "Overview"
+    : tab;
+  return <DeskApp role={actor.role} initialTab={initialTab} />;
 }
