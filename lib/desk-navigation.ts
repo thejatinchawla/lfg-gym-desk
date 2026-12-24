@@ -1,5 +1,6 @@
 const tabSlugs = {
   Overview: "overview",
+  Analytics: "analytics",
   Members: "members",
   Subscriptions: "subscriptions",
   Finance: "finance",

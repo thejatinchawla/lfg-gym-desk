@@ -15,7 +15,8 @@ if (!source || !target)
   );
 
 const snapshot = JSON.parse(readFileSync(source, "utf8"));
-const version11Tables = Object.fromEntries(Object.entries(backupTables).filter(([name]) => name !== "monthly_finances"));
+const version12Tables = Object.fromEntries(Object.entries(backupTables).filter(([name]) => name !== "personal_training_payments"));
+const version11Tables = Object.fromEntries(Object.entries(version12Tables).filter(([name]) => name !== "monthly_finances"));
 const version10Tables = Object.fromEntries(Object.entries(version11Tables).filter(([name]) => name !== "supplement_supplier_logins"));
 version10Tables.terms = version10Tables.terms.filter((column) => !["fingerprintAccessApprovedAt", "fingerprintAccessApprovedBy"].includes(column));
 const version7Tables = Object.fromEntries(Object.entries(version10Tables).filter(([name]) => !name.startsWith("supplement_")));
@@ -45,10 +46,11 @@ const columnsByTable = snapshot?.version === 1
       : snapshot?.version === 8 ? version8Tables
       : snapshot?.version === 9 ? version9Tables
       : snapshot?.version === 10 ? version10Tables
-      : snapshot?.version === 11 ? version11Tables : backupTables;
+      : snapshot?.version === 11 ? version11Tables
+      : snapshot?.version === 12 ? version12Tables : backupTables;
 if (
   snapshot?.format !== "lfg-gym-desk" ||
-  ![1, 2, 3, 4, 5, 7, 8, 9, 10, 11, backupVersion].includes(snapshot.version) ||
+  ![1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, backupVersion].includes(snapshot.version) ||
   !Number.isFinite(Date.parse(snapshot.exportedAt)) ||
   !snapshot.tables ||
   Object.keys(snapshot.tables).length !== Object.keys(columnsByTable).length

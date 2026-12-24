@@ -6,6 +6,7 @@ import { getMonthlyFinanceReport } from "../../../lib/monthly-finance-report";
 import { requireGymUser } from "../../gym-auth";
 import { getDeskActor } from "../../staff-auth";
 import MonthlyFinanceForm from "./monthly-finance-form";
+import PersonalTrainingPayments from "./personal-training-payments";
 
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const rupees = (paise: number) => money.format(paise / 100);
@@ -48,7 +49,8 @@ export default async function MonthlyFinancePage({ searchParams }: { searchParam
           <h2>Income</h2>
           <dl>
             <div><dt>Membership payments received</dt><dd>{rupees(report.membershipPaise)}</dd></div>
-            <div><dt>Personal training received</dt><dd>{rupees(report.amounts.pt_paise)}</dd></div>
+            <div><dt>Personal training payments</dt><dd>{rupees(report.trainingPaymentsPaise)}</dd></div>
+            {report.amounts.pt_paise > 0 && <div><dt>Previously entered personal training total</dt><dd>{rupees(report.amounts.pt_paise)}</dd></div>}
             <div><dt>Protein and supplement sales</dt><dd>{rupees(report.proteinPaise)}</dd></div>
           </dl>
         </section>
@@ -63,7 +65,9 @@ export default async function MonthlyFinancePage({ searchParams }: { searchParam
         </section>
       </div>
 
-      <MonthlyFinanceForm key={month} month={month} amounts={report.amounts} />
+      <PersonalTrainingPayments key={month} month={month} firstDay={report.firstDay} lastDay={report.lastDay}
+        today={today} requestId={crypto.randomUUID()} payments={report.trainingPayments} />
+      <MonthlyFinanceForm key={`expenses-${month}`} month={month} amounts={report.amounts} />
     </main>
   );
 }

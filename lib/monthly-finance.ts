@@ -1,4 +1,16 @@
-export const personalTrainingField = ["pt_paise", "Personal training received"] as const;
+import { shiftDay } from "./gym";
+
+export const personalTrainingField = ["pt_paise", "Previously entered personal training total"] as const;
+export const personalTrainingMethods = ["Cash", "UPI", "Bank transfer", "Card", "Other"] as const;
+
+export type PersonalTrainingPayment = {
+  id: string;
+  client_name: string;
+  amountPaise: number;
+  method: (typeof personalTrainingMethods)[number];
+  paidOn: string;
+  voidedAt: string | null;
+};
 
 export const monthlyExpenseFields = [
   ["rent_paise", "Rent"],
@@ -15,6 +27,14 @@ export type MonthlyFinanceInputs = MonthlyAmounts & { revision: string };
 
 export function validFinanceMonth(value: unknown, today: string): value is string {
   return typeof value === "string" && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value) && value <= today.slice(0, 7);
+}
+
+export function monthlyFinanceDateRange(month: string, today: string) {
+  const firstDay = `${month}-01`;
+  const start = new Date(`${firstDay}T00:00:00Z`);
+  const nextMonth = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+  const end = month === today.slice(0, 7) ? shiftDay(today, 1) : nextMonth;
+  return { firstDay, lastDay: shiftDay(end, -1), end };
 }
 
 export function parseMonthlyFinanceAmount(value: FormDataEntryValue | null) {

@@ -142,7 +142,7 @@ export function endOfTerm(start: string, months: number) {
   target.setUTCDate(Math.min(date.getUTCDate(), last + 1));
   return target.toISOString().slice(0, 10);
 }
-export function membership(member: Member, terms: Term[], payments: Payment[], day: string, paidTermIds: string[] = []) {
+export function membership(member: Pick<Member, "id" | "role" | "paused" | "archivedAt">, terms: Term[], payments: Payment[], day: string, paidTermIds: string[] = []) {
   if (member.archivedAt) return "Archived";
   if (member.paused) return "Paused";
   if (feeExempt(member.role)) return "Free access";

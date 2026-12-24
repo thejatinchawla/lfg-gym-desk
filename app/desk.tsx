@@ -2,18 +2,20 @@
 import StaffPanel from "./staff-panel";
 import LoadingIndicator from "./loading-indicator";
 import LfgBrand from "./lfg-brand";
+import PaginatedRows from "./paginated-rows";
 import { MemberPhotoCapture, MemberPortrait, uploadMemberPhoto } from "./member-photo";
 import { browserAuth } from "../lib/supabase-browser";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { staffLabels, type Role } from "../lib/staff";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMobileMenuFocus } from "./use-mobile-menu-focus";
 import { useOverviewCheckInHighlight } from "./check-in-toast";
 import { deskTabHref, type DeskTab } from "../lib/desk-navigation";
 import {
   Activity,
   ArrowRight,
+  ChartNoAxesCombined,
   CalendarDays,
   Check,
   ChevronRight,
@@ -51,10 +53,12 @@ import {
   type Entry,
   type Member,
   type MemberRole,
+  type Term,
 } from "../lib/gym";
 
 const tabs = [
   { name: "Overview", icon: LayoutDashboard },
+  { name: "Analytics", icon: ChartNoAxesCombined },
   { name: "Members", icon: Users },
   { name: "Subscriptions", icon: CreditCard },
   { name: "Finance", icon: CreditCard },
@@ -87,6 +91,8 @@ const planName = (id: string) => {
   const plan = plans.find((p) => p.id === id);
   return plan ? plan.name + " · " + plan.months + " mo" : id;
 };
+const planLengths = [...new Set(plans.map((plan) => plan.months))];
+const monthsByPlan = new Map(plans.map((plan) => [plan.id, plan.months]));
 function Badge({ value }: { value: string }) {
   return (
     <span
@@ -199,7 +205,7 @@ async function api<T = Desk>(body?: Record<string, unknown>): Promise<T> {
   return result;
 }
 
-export default function DeskApp({ role, memberPageId, initialAction, initialTermId, initialTab }: { role: Role; memberPageId?: number; initialAction?: "edit" | "term" | "enroll" | "payment" | "delete"; initialTermId?: string; initialTab?: Tab }) {
+export default function DeskApp({ role, memberPageId, initialAction, initialTermId, initialTab, analytics }: { role: Role; memberPageId?: number; initialAction?: "edit" | "term" | "enroll" | "payment" | "delete"; initialTermId?: string; initialTab?: Tab; analytics?: ReactNode }) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -227,6 +233,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   const [panel, setPanel] = useState<Panel | null>(memberPageId ? { kind: initialAction ?? "profile", termId: initialTermId, onboarding: initialAction === "term" || initialAction === "enroll" } : null),
     [search, setSearch] = useState(""),
     [filter, setFilter] = useState(""),
+    [planLength, setPlanLength] = useState(""),
     [memberSort, setMemberSort] = useState("name-asc");
   const [message, setMessage] = useState(""),
     [failure, setFailure] = useState(""),
@@ -238,7 +245,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   const [readerId, setReaderId] = useState(""),
     [last, setLast] = useState<Entry | null>(null);
   const [newMemberPhoto, setNewMemberPhoto] = useState<File | null>(null);
-  const [attendanceSource, setAttendanceSource] = useState("manual");
+  const [attendancePendingOnly, setAttendancePendingOnly] = useState(false);
   const [termStartInput, setTermStart] = useState(""),
     [plan, setPlan] = useState(plans[0].id),
     [newRole, setNewRole] = useState<MemberRole>("member");
@@ -248,6 +255,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     setDesk(await api());
   }, []);
   useEffect(() => {
+    if (tab === "Analytics") return;
     let live = true;
     const refresh = () => {
       if (!document.hidden && !pending.current)
@@ -355,10 +363,11 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     setArrivalEvents(null);
     setArrivalHighlight(null);
     setArrivalError(false);
-    setAttendanceSource("manual");
+    setAttendancePendingOnly(false);
     if (!memberPageId) router.push(deskTabHref(next));
     setSearch("");
     setFilter("");
+    setPlanLength("");
     setMessage("");
     setFailure("");
     setPanel(null);
@@ -452,6 +461,22 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
       (e.source === "manual" && e.decision === "Granted") ||
       (e.source === "k30" && e.decision === "Recorded"),
   );
+  const pendingMemberIds = attendancePendingOnly ? new Set(outstanding.map((term) => term.member)) : null;
+  const attendanceBalances = new Map<number, number>();
+  if (tab === "Attendance" && attendancePendingOnly && showPaymentAmounts) {
+    for (const term of outstanding) {
+      const paid = desk?.paidByTerm?.[term.id] ?? paidPaise(term.id, payments);
+      const remaining = Math.max(0, termPricePaise(term) - paid);
+      if (Number.isFinite(remaining) && remaining > 0) {
+        attendanceBalances.set(term.member, (attendanceBalances.get(term.member) ?? 0) + remaining);
+      }
+    }
+  }
+  const attendance = tab === "Attendance" ? events.filter((entry) => (
+    entry.source === "k30" || (entry.source === "manual" && entry.decision === "Granted")
+  ) && (
+    !pendingMemberIds || (entry.decision !== "Unknown ID" && pendingMemberIds.has(entry.readerId))
+  )) : [];
   const todays = visits.filter((e) => e.day === today);
   const recentArrivals = arrivalEvents ?? todays.slice(0, 8);
   const lastCheckIn = arrivalEvents?.[0] && (!visits[0] || arrivalEvents[0].at > visits[0].at)
@@ -505,31 +530,39 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
     if (!member.fingerprintEnrolled) return "Member resumed. Enroll their fingerprint on the K30 before it can work.";
     return "Member resumed. The K30 will restore the fingerprint on the next sync.";
   };
-  function eventList(list: Entry[], simulation = false) {
+  function eventList(list: Entry[], mode: "attendance" | "simulation") {
+    const simulation = mode === "simulation";
+    const rolesByReaderId = new Map(members.map((member) => [member.id, member.role]));
     return list.length ? (
-      <div className="entries">
-        {list.map((e) => (
-          <div key={e.id} className="event">
-            <span className="avatar">
-              {e.name
-                .trim()
-                .split(/\s+/)
-                .map((s) => s[0])
-                .slice(0, 2)
-                .join("")
-                .toUpperCase()}
-            </span>
-            <div className="grow">
-              <strong>{e.name}</strong>
-              <small>
-                {memberCode(e.readerId)} · {dateLabel(e.day)}
-              </small>
+      <PaginatedRows rows={list} label={simulation ? "Simulated scans pages" : "Check-in history pages"}
+        key={simulation ? "simulation" : String(attendancePendingOnly)}>{(pageRows) => <div className="entries">
+        {pageRows.map((e) => {
+          const accessRole = simulation || e.decision === "Unknown ID" ? undefined : rolesByReaderId.get(e.readerId);
+          const balance = simulation ? undefined : attendanceBalances.get(e.readerId);
+          return (
+            <div key={e.id} className="event">
+              <span className="avatar">
+                {e.name
+                  .trim()
+                  .split(/\s+/)
+                  .map((s) => s[0])
+                  .slice(0, 2)
+                  .join("")
+                  .toUpperCase()}
+              </span>
+              <div className="grow">
+                <strong>{e.name}</strong>
+                <small>
+                  {memberCode(e.readerId)}{accessRole && ` · ${memberRoleLabels[accessRole]}`} · {!simulation && e.day === today ? "Today" : dateLabel(e.day)}
+                </small>
+              </div>
+              {simulation ? <Badge value={e.decision} /> : <span className="chip">{e.source === "k30" ? "K30" : "Staff check-in"}</span>}
+              {balance !== undefined && <Badge value={`${rupees(balance / 100)} due`} />}
+              <span className="muted mono">{timeLabel(e.at)}</span>
             </div>
-            {simulation && <Badge value={e.decision} />}
-            <span className="muted mono">{timeLabel(e.at)}</span>
-          </div>
-        ))}
-      </div>
+          );
+        })}
+      </div>}</PaginatedRows>
     ) : (
       <Empty
         title={simulation ? "No simulated scans yet" : "No check-ins here yet"}
@@ -548,7 +581,15 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   );
   function memberList(subscription: boolean) {
     const fingerprintPendingCount = currentMembers.filter((member) => !member.fingerprintEnrolled).length;
+    const showingArchived = filter === "Archived";
+    const listedCount = showingArchived ? archivedCount : currentMembers.length;
+    const latestTermByMember = new Map<number, Term>();
+    for (const term of terms) {
+      if (!latestTermByMember.has(term.member)) latestTermByMember.set(term.member, term);
+    }
     const filtered = members.filter((m) => matches(m) && (
+      !planLength || (!feeExempt(m.role) && monthsByPlan.get(latestTermByMember.get(m.id)?.plan ?? "") === Number(planLength))
+    ) && (
       filter === "Payment pending" ? pendingTerms(m).length > 0
       : filter === "Fingerprint pending" ? !m.archivedAt && !m.fingerprintEnrolled
       : filter ? status(m) === filter : !m.archivedAt
@@ -591,6 +632,12 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
             ))}
             <option value="Archived">Archived ({archivedCount})</option>
           </select>
+          <select aria-label="Filter by plan length" value={planLength} onChange={(event) => setPlanLength(event.target.value)}>
+            <option value="">All plan lengths</option>
+            {planLengths.map((months) => <option key={months} value={months}>
+              {months === 12 ? "Yearly (12 months)" : months === 1 ? "1 month" : `${months} months`}
+            </option>)}
+          </select>
           <select aria-label="Sort members" value={memberSort} onChange={(event) => setMemberSort(event.target.value)}>
             <option value="name-asc">Name A–Z</option>
             <option value="name-desc">Name Z–A</option>
@@ -599,11 +646,12 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
           </select>
         </div>
         <div className="member-list-summary" aria-live="polite">
-          <span>Showing <strong>{filtered.length}</strong> of <strong>{filter === "Archived" ? archivedCount : currentMembers.length}</strong> {filter === "Archived" ? "archived" : "current"} members</span>
+          <span>Showing <strong>{filtered.length}</strong> of <strong>{listedCount}</strong> {showingArchived ? "archived" : "current"} members</span>
           <button type="button" className="plain" onClick={() => setFilter("Fingerprint pending")}>{fingerprintPendingCount} fingerprint{fingerprintPendingCount === 1 ? "" : "s"} pending</button>
         </div>
         {filtered.length ? (
-          <div className="scroll">
+          <PaginatedRows rows={filtered} label={subscription ? "Subscriptions pages" : "Members pages"}
+            key={JSON.stringify([subscription, search, filter, planLength, memberSort])}>{(pageRows) => <div className="scroll">
             <table className={subscription ? "subscription-table" : undefined}>
               <thead>
                 <tr>
@@ -617,8 +665,8 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((m) => {
-                  const latest = terms.find((t) => t.member === m.id);
+                {pageRows.map((m) => {
+                  const latest = latestTermByMember.get(m.id);
                   const pendingTerm = pendingTerms(m).at(-1);
                   const amountPaid = latest ? desk?.paidByTerm?.[latest.id] ?? paidPaise(latest.id, payments) : 0;
                   const remainingPaise = latest ? Math.max(0, termPricePaise(latest) - amountPaid) : 0;
@@ -690,19 +738,15 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 })}
               </tbody>
             </table>
-          </div>
+          </div>}</PaginatedRows>
         ) : (
           <Empty
             title={
-              filter === "Archived"
-                ? "No archived members"
-                : currentMembers.length
-                  ? "No matching members"
-                  : "No current members"
+              listedCount ? "No matching members" : showingArchived ? "No archived members" : "No current members"
             }
           >
-            {filter === "Archived" || currentMembers.length
-              ? "Try another name or status."
+            {showingArchived || listedCount
+              ? "Try another name, status, or plan length."
               : navAction("Add a member", () =>
                   open({ kind: "create" }),
                 )}
@@ -732,7 +776,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
             .filter((t) => {
               if (role === "finance") return t.name === "Finance";
               if (role === "front_desk")
-                return t.name !== "Finance" && t.name !== "Staff & backup";
+                return t.name !== "Finance" && t.name !== "Staff & backup" && t.name !== "Analytics";
               return true;
             })
             .map((t) => (
@@ -775,7 +819,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
         <div className="content">
           <div className="title">
             <div className="kicker">
-              {tab === "Overview" ? "LFG / OPERATIONS" : "LFG / FRONT DESK"}
+              {tab === "Overview" || tab === "Analytics" ? "LFG / OPERATIONS" : "LFG / FRONT DESK"}
             </div>
             <div className="row">
               <h1>{tab === "Overview" ? "Front desk" : tab}</h1>
@@ -821,7 +865,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
               {message}
             </div>
           )}
-          {!desk ? (
+          {tab === "Analytics" ? analytics : !desk ? (
             <div className="card empty"><LoadingIndicator label="Loading gym records…" /></div>
           ) : (
             <>
@@ -1019,35 +1063,40 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
               {tab === "Members" && memberList(false)}
               {tab === "Subscriptions" && memberList(true)}
               {tab === "Finance" && (
-                <>
-                {role === "owner" && <section className="card row pad">
-                  <div><h2>Monthly finances</h2><p>Review income, expenses, and the balance for each month.</p></div>
-                  <Link href="/finance/monthly">Open monthly report →</Link>
+                <div className="finance-stack">
+                {role === "owner" && <section className="card pad finance-report-card">
+                  <div className="finance-report-intro">
+                    <span className="finance-report-icon" aria-hidden="true"><CalendarDays size={24} /></span>
+                    <div><h2>Monthly finances</h2><p>See what came in, what went out, and what’s left each month.</p></div>
+                  </div>
+                  <Link className="finance-report-action" href="/finance/monthly">
+                    Open monthly report <ArrowRight size={17} aria-hidden="true" />
+                  </Link>
                 </section>}
-                <section className="card">
-                  <div className="row pad">
-                    <h2>Payment pending</h2>
-                    <strong>{outstanding.length} subscription{outstanding.length === 1 ? "" : "s"}</strong>
+                <section className="card finance-ledger">
+                  <div className="pad finance-ledger-heading">
+                    <h2>Pending payments</h2>
+                    <strong className="finance-ledger-total finance-ledger-due">{outstanding.length} subscription{outstanding.length === 1 ? "" : "s"}</strong>
                   </div>
                   {outstanding.length ? (
-                    <div className="scroll"><table>
+                    <PaginatedRows rows={outstanding} label="Pending payments pages">{(pageRows) => <div className="scroll"><table>
                       <thead><tr><th>Member</th><th>Plan</th><th>Balance due</th><th>Action</th></tr></thead>
-                      <tbody>{outstanding.map((term) => {
+                      <tbody>{pageRows.map((term) => {
                         const member = members.find((m) => m.id === term.member)!;
                         return <tr key={term.id}>
                           <td>{member.name}<small>{memberCode(member.id)}</small></td>
                           <td>{planName(term.plan)}<small>Starts {dateLabel(term.start)}</small></td>
-                          <td>{rupees(Math.max(0, termPricePaise(term) - paidPaise(term.id, payments)) / 100)}</td>
+                          <td className="finance-balance">{rupees(Math.max(0, termPricePaise(term) - paidPaise(term.id, payments)) / 100)}</td>
                           <td>{canRecordPayments && navAction("Record payment", () => open({ kind: "payment", member, termId: term.id }))}</td>
                         </tr>;
                       })}</tbody>
-                    </table></div>
+                    </table></div>}</PaginatedRows>
                   ) : <Empty title="No payments pending">All recorded subscriptions are paid in full.</Empty>}
                 </section>
-                <section className="card">
-                  <div className="row pad">
+                <section className="card finance-ledger">
+                  <div className="pad finance-ledger-heading">
                     <h2>Membership payments</h2>
-                    <strong>
+                    <strong className="finance-ledger-total">
                       {rupees(
                         payments.reduce((sum, p) => sum + p.amountPaise, 0) /
                           100,
@@ -1056,7 +1105,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     </strong>
                   </div>
                   {payments.length ? (
-                    <div className="scroll">
+                    <PaginatedRows rows={payments} label="Membership payments pages">{(pageRows) => <div className="scroll">
                       <table>
                         <thead>
                           <tr>
@@ -1067,7 +1116,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                           </tr>
                         </thead>
                         <tbody>
-                          {payments.map((payment) => {
+                          {pageRows.map((payment) => {
                             const term = terms.find(
                               (t) => t.id === payment.termId,
                             );
@@ -1099,7 +1148,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                           })}
                         </tbody>
                       </table>
-                    </div>
+                    </div>}</PaginatedRows>
                   ) : (
                     <Empty title="No payments recorded">
                       Open a member profile and select Record payment on a
@@ -1107,37 +1156,22 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     </Empty>
                   )}
                 </section>
-                </>
+                </div>
               )}
               {tab === "Attendance" && (
                 <section className="card">
                   <div className="tools">
                     <h2>Check-in history</h2>
-                    <select
-                      aria-label="Attendance source"
-                      value={attendanceSource}
-                      onChange={(e) => setAttendanceSource(e.target.value)}
-                    >
-                      <option value="manual">Staff check-ins</option>
-                      <option value="simulated">Simulated check-ins</option>
-                      <option value="k30">K30 Pro punches</option>
-                    </select>
-                    <input
-                      type="date"
-                      aria-label="Attendance date"
-                      value={filter}
-                      onChange={(e) => setFilter(e.target.value)}
-                    />
-                    {filter && navAction("All dates", () => setFilter(""))}
+                    <span className="muted">Today: <strong>{attendance.filter((entry) => entry.day === today).length}</strong></span>
+                    <button type="button" aria-pressed={attendancePendingOnly}
+                      className={attendancePendingOnly ? "primary" : undefined}
+                      onClick={() => setAttendancePendingOnly((selected) => !selected)}>
+                      Payment pending only
+                    </button>
                   </div>
-                  {eventList(
-                    events.filter(
-                      (e) =>
-                        (e.source === "k30" || e.decision === "Granted") &&
-                        e.source === attendanceSource &&
-                        (!filter || e.day === filter),
-                    ),
-                  )}
+                  {attendancePendingOnly && !attendance.length
+                    ? <Empty title="No matching check-ins">No members with a pending payment have a recorded check-in.</Empty>
+                    : eventList(attendance, "attendance")}
                 </section>
               )}
               {tab === "Door simulator" && (
@@ -1230,7 +1264,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     <h2 className="pad">Scan history</h2>
                     {eventList(
                       events.filter((e) => e.source === "simulated"),
-                      true,
+                      "simulation",
                     )}
                   </section>
                 </>
