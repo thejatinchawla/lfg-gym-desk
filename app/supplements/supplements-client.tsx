@@ -11,6 +11,7 @@ import { Menu, X } from "lucide-react";
 import { useMobileMenuFocus } from "../use-mobile-menu-focus";
 import LoadingIndicator from "../loading-indicator";
 import LfgBrand from "../lfg-brand";
+import SupplementAnalytics from "./supplement-analytics";
 
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const date = (value: string) => new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -243,6 +244,7 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
           </> : <div className="stat"><span>Units supplied</span><strong>{desk.summary.suppliedUnits}</strong><small>Units taken from your stock</small></div>}
           <div className="stat payable"><span>Payable to {desk.supplierName}</span><strong>{rupees(desk.summary.payablePaise)}</strong><small>{rupees(desk.summary.supplierEarnedPaise)} earned · {rupees(desk.summary.paidPaise)} paid</small></div>
         </div>
+        <SupplementAnalytics desk={desk} />
 
         {desk.role === "owner" && activeForm && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeForm(); }}>
           <div className="modal card pad supplement-action-modal" ref={actionDialog} role="dialog" aria-modal="true" aria-labelledby="supplement-modal-title" onKeyDown={dialogKeyDown}>

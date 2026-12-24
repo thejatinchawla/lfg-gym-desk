@@ -1,5 +1,6 @@
 import { getGymUser } from "../app/gym-auth";
 import { getDb } from "../db/gateway";
+import { gymDay } from "./gym";
 
 export const supplierId = "protein-world";
 
@@ -52,6 +53,9 @@ export type StockMovement = {
 };
 
 type SupplementSummary = { soldUnits: number; freeUnits: number; revenuePaise: number; supplierEarnedPaise: number; commissionPaise: number; paidPaise: number; payablePaise: number };
+type SupplierActivity = { month: string; suppliedUnits: number; supplierPaise: number };
+type OwnerActivity = SupplierActivity & { soldUnits: number; revenuePaise: number };
+type ActivityRow = { month: string } & Record<Exclude<keyof OwnerActivity, "month">, number | string>;
 
 export type OwnerSupplementDesk = {
   role: "owner";
@@ -60,6 +64,7 @@ export type OwnerSupplementDesk = {
   sales: SupplementSale[];
   settlements: SupplementSettlement[];
   movements: StockMovement[];
+  activity: OwnerActivity[];
   summary: SupplementSummary;
 };
 
@@ -69,6 +74,7 @@ export type SupplierSupplementDesk = {
   products: Pick<SupplementProduct, "id" | "name" | "sku" | "supplierPricePaise" | "active" | "stock" | "imageUpdatedAt">[];
   sales: Pick<SupplementSale, "id" | "productName" | "quantity" | "supplierUnitPaise" | "soldOn" | "voidedAt">[];
   settlements: Pick<SupplementSettlement, "id" | "amountPaise" | "paidOn" | "method" | "voidedAt">[];
+  activity: SupplierActivity[];
   summary: Pick<SupplementSummary, "supplierEarnedPaise" | "paidPaise" | "payablePaise"> & { suppliedUnits: number };
 };
 
@@ -84,6 +90,7 @@ function supplierView(desk: OwnerSupplementDesk): SupplierSupplementDesk {
       ({ id, productName, quantity, supplierUnitPaise, soldOn, voidedAt })),
     settlements: desk.settlements.map(({ id, amountPaise, paidOn, method, voidedAt }) =>
       ({ id, amountPaise, paidOn, method, voidedAt })),
+    activity: desk.activity.map(({ month, suppliedUnits, supplierPaise }) => ({ month, suppliedUnits, supplierPaise })),
     summary: {
       suppliedUnits: desk.summary.soldUnits + desk.summary.freeUnits,
       supplierEarnedPaise: desk.summary.supplierEarnedPaise,
@@ -112,7 +119,13 @@ export async function getSupplementActor() {
 
 export async function getSupplementDesk(actor: NonNullable<Awaited<ReturnType<typeof getSupplementActor>>>): Promise<SupplementDesk> {
   const db = getDb();
-  const [supplier, products, sales, settlements, movements, totals] = await db.batch([
+  const today = gymDay();
+  const currentMonth = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
+  const months = Array.from({ length: 6 }, (_, index) =>
+    new Date(Date.UTC(currentMonth.getUTCFullYear(), currentMonth.getUTCMonth() + index - 5, 1))
+      .toISOString().slice(0, 7),
+  );
+  const [supplier, products, sales, settlements, movements, totals, activity] = await db.batch([
     db.prepare("SELECT name FROM supplement_suppliers WHERE id=?").bind(actor.supplier),
     db.prepare(`
       SELECT p.id,p.name,p.sku,p.sellPricePaise,p.supplierPricePaise,p.active,
@@ -143,11 +156,22 @@ export async function getSupplementDesk(actor: NonNullable<Awaited<ReturnType<ty
         COALESCE((SELECT sum(s.quantity*s.supplierUnitPaise) FROM supplement_sales s JOIN supplement_products p ON p.id=s.product WHERE p.supplier=? AND s.voidedAt IS NULL),0) AS "supplierEarnedPaise",
         COALESCE((SELECT sum(amountPaise) FROM supplement_settlements WHERE supplier=? AND voidedAt IS NULL),0) AS "paidPaise"
     `).bind(actor.supplier,actor.supplier,actor.supplier,actor.supplier,actor.supplier,actor.supplier),
+    db.prepare(`
+      SELECT left(s.soldOn,7) AS month,
+        sum(s.quantity) AS "suppliedUnits",
+        sum(s.quantity::bigint*s.supplierUnitPaise) AS "supplierPaise",
+        COALESCE(sum(s.quantity) FILTER (WHERE s.kind='sale'),0) AS "soldUnits",
+        COALESCE(sum(s.quantity::bigint*s.sellUnitPaise) FILTER (WHERE s.kind='sale'),0) AS "revenuePaise"
+      FROM supplement_sales s JOIN supplement_products p ON p.id=s.product
+      WHERE p.supplier=? AND s.voidedAt IS NULL AND s.soldOn BETWEEN ? AND ?
+      GROUP BY left(s.soldOn,7)
+    `).bind(actor.supplier, `${months[0]}-01`, today),
   ]);
   const total = totals.results[0] as Record<string, string | number>;
   const revenuePaise = Number(total.revenuePaise);
   const supplierEarnedPaise = Number(total.supplierEarnedPaise);
   const paidPaise = Number(total.paidPaise);
+  const activityByMonth = new Map((activity.results as ActivityRow[]).map((row) => [row.month, row]));
   const desk: OwnerSupplementDesk = {
     role: "owner",
     supplierName: (supplier.results[0] as { name: string } | undefined)?.name ?? "Supplier",
@@ -155,6 +179,16 @@ export async function getSupplementDesk(actor: NonNullable<Awaited<ReturnType<ty
     sales: sales.results as SupplementSale[],
     settlements: settlements.results as SupplementSettlement[],
     movements: movements.results as StockMovement[],
+    activity: months.map((month) => {
+      const row = activityByMonth.get(month);
+      return {
+        month,
+        suppliedUnits: Number(row?.suppliedUnits ?? 0),
+        supplierPaise: Number(row?.supplierPaise ?? 0),
+        soldUnits: Number(row?.soldUnits ?? 0),
+        revenuePaise: Number(row?.revenuePaise ?? 0),
+      };
+    }),
     summary: {
       soldUnits: Number(total.soldUnits), freeUnits: Number(total.freeUnits), revenuePaise, supplierEarnedPaise,
       commissionPaise: Number(total.commissionPaise),
