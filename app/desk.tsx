@@ -1020,6 +1020,10 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
               {tab === "Subscriptions" && memberList(true)}
               {tab === "Finance" && (
                 <>
+                {role === "owner" && <section className="card row pad">
+                  <div><h2>Monthly finances</h2><p>Review income, expenses, and the balance for each month.</p></div>
+                  <Link href="/finance/monthly">Open monthly report →</Link>
+                </section>}
                 <section className="card">
                   <div className="row pad">
                     <h2>Payment pending</h2>
