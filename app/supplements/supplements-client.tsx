@@ -9,6 +9,7 @@ import { jpegImageBlob } from "../../lib/client-image";
 import type { SupplementDesk, SupplementProduct } from "../../lib/supplements";
 import { Menu, X } from "lucide-react";
 import { useMobileMenuFocus } from "../use-mobile-menu-focus";
+import LoadingIndicator from "../loading-indicator";
 
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const date = (value: string) => new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -183,6 +184,7 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
   }
 
   return <div className="shell">
+    {busy && <LoadingIndicator label="Updating supplements…" floating />}
     <div className="mobile-header">
       <button ref={menuTriggerRef} type="button" aria-label="Open menu" aria-expanded={menuOpen} aria-controls="supplements-sidebar" onClick={() => setMenuOpen(true)}><Menu size={21} /><span>Menu</span></button>
       <strong>GYM DESK</strong>

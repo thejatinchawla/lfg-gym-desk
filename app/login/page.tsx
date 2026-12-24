@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { browserAuth } from "../../lib/supabase-browser";
+import LoadingIndicator from "../loading-indicator";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -51,6 +52,7 @@ export default function LoginPage() {
         {!recover && <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>}
         {error && <p className="notice error" role="alert">{error}</p>}
         {notice && <p className="notice" role="status">{notice}</p>}
+        {busy && <LoadingIndicator label={recover ? "Sending reset link…" : "Signing in…"} />}
         <button type="submit" disabled={busy}>{busy ? "Please wait…" : recover ? "Send reset link" : "Sign in"}</button>
         <button type="button" className="plain" disabled={busy} onClick={() => { setRecover(!recover); setError(""); setNotice(""); }}>{recover ? "Back to sign in" : "Forgot password?"}</button>
       </form>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { staffLabels, type Staff } from "../lib/staff";
+import LoadingIndicator from "./loading-indicator";
 
 const empty = {
   name: "",
@@ -14,6 +15,8 @@ export default function StaffPanel() {
   const [form, setForm] = useState<Staff>(empty);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [staffLoading, setStaffLoading] = useState(true);
+  const [whatsappLoading, setWhatsappLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [whatsappTest, setWhatsappTest] = useState<{
@@ -28,17 +31,19 @@ export default function StaffPanel() {
     return ((await res.json()) as { staff: Staff[] }).staff;
   }
   useEffect(() => {
-    void refresh().then(setStaff).catch((e) => setError(e.message));
+    void refresh().then(setStaff).catch((e) => setError(e.message)).finally(() => setStaffLoading(false));
     void fetch("/api/whatsapp-test", { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("Could not load WhatsApp test status.");
         setWhatsappTest(await response.json());
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e.message))
+      .finally(() => setWhatsappLoading(false));
   }, []);
 
   return (
     <>
+      {busy && <LoadingIndicator label="Updating staff settings…" floating />}
       {error && (
         <div className="notice error" role="alert">
           {error}
@@ -157,6 +162,7 @@ export default function StaffPanel() {
         </section>
         <section className="card pad">
           <h2>Staff accounts</h2>
+          {staffLoading && <LoadingIndicator label="Loading staff accounts…" />}
           <div className="history">
             <strong>Gym owner</strong>
             <small>Owner · full access</small>
@@ -187,8 +193,9 @@ export default function StaffPanel() {
       </div>
       <section className="card pad">
         <h2>WhatsApp welcome test</h2>
+        {whatsappLoading && <LoadingIndicator label="Checking WhatsApp status…" />}
         <p>Send the approved welcome template once to Jatin Chawla (LFG-001). This test does not change subscriptions or the member’s welcome history.</p>
-        {whatsappTest?.attempt ? (
+        {whatsappLoading ? null : whatsappTest?.attempt ? (
           <p role="status">Test {whatsappTest.attempt.status}{whatsappTest.attempt.sentAt ? ` on ${new Date(whatsappTest.attempt.sentAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}` : ""}.
             {whatsappTest.attempt.error ? ` ${whatsappTest.attempt.error}` : ""}</p>
         ) : <p>{whatsappTest?.configured ? "WhatsApp is configured." : "Configure the WhatsApp Cloud API and approved welcome template before sending."}</p>}

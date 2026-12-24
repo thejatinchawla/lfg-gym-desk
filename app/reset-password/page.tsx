@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { browserAuth } from "../../lib/supabase-browser";
+import LoadingIndicator from "../loading-indicator";
 
 export default function ResetPasswordPage() {
   const [ready, setReady] = useState(false);
@@ -43,13 +44,14 @@ export default function ResetPasswordPage() {
     <div className="auth-card">
       <p className="kicker">GYM DESK / ACCOUNT</p>
       <h1>Reset password</h1>
-      {loading ? <p>Checking reset link…</p> : done ? <>
+      {loading ? <LoadingIndicator label="Checking reset link…" /> : done ? <>
         <p className="notice" role="status">Password updated. You can now open Gym Desk.</p>
         <Link href="/">Open Gym Desk</Link>
       </> : ready ? <form onSubmit={submit} className="reset-password-form">
         <label>New password<input type="password" autoComplete="new-password" minLength={12} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
         <label>Confirm password<input type="password" autoComplete="new-password" minLength={12} required value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
         {error && <p className="notice error" role="alert">{error}</p>}
+        {busy && <LoadingIndicator label="Updating password…" />}
         <button type="submit" disabled={busy}>{busy ? "Saving…" : "Set new password"}</button>
       </form> : <>
         <p>This reset link has expired or is invalid. Request a new link from the sign-in page.</p>

@@ -1,5 +1,6 @@
 "use client";
 import StaffPanel from "./staff-panel";
+import LoadingIndicator from "./loading-indicator";
 import { MemberPhotoCapture, MemberPortrait, uploadMemberPhoto } from "./member-photo";
 import { browserAuth } from "../lib/supabase-browser";
 import { useRouter } from "next/navigation";
@@ -712,6 +713,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   }
   return (
     <div className="shell">
+      {busy && <LoadingIndicator label="Updating gym records…" floating />}
       <div className="mobile-header">
         <button ref={menuTriggerRef} type="button" aria-label="Open menu" aria-expanded={menuOpen} aria-controls="desk-sidebar" onClick={() => setMenuOpen(true)}><Menu size={21} /><span>Menu</span></button>
         <strong>GYM DESK</strong>
@@ -821,7 +823,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
             </div>
           )}
           {!desk ? (
-            <div className="card empty">Loading gym records…</div>
+            <div className="card empty"><LoadingIndicator label="Loading gym records…" /></div>
           ) : (
             <>
               {tab === "Overview" && (
@@ -1234,7 +1236,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
           )}
         </div>
       </main>}
-      {memberPageId && !desk && <main className="member-workspace"><p>Loading member record…</p></main>}
+      {memberPageId && !desk && <main className="member-workspace"><LoadingIndicator label="Loading member record…" /></main>}
       {memberPageId && desk && !profile && <main className="member-workspace"><h1>Member not found</h1><p>This member may have been deleted.</p><Link href="/">Back to Gym Desk</Link></main>}
       {fingerprintWarning && (
         <Dialog title="Membership fee pending" close={() => setFingerprintWarning(null)}>

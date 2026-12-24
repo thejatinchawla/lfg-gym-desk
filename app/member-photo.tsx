@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useRef, useState } from "react";
 import type { Member } from "../lib/gym";
 import { jpegImageBlob } from "../lib/client-image";
+import LoadingIndicator from "./loading-indicator";
 
 function initials(name: string) {
   return name.trim().split(/\s+/).map((word) => word[0]).slice(0, 2).join("").toUpperCase();
@@ -58,6 +59,7 @@ export function MemberPhotoCapture({ member, onSaved }: { member: Member; onSave
     <input ref={gallery} type="file" accept="image/*" aria-label="Choose member photo" className="visually-hidden" onChange={(event) => void selected(event.target.files?.[0])} />
     <button type="button" disabled={busy} onClick={() => camera.current?.click()}>{busy ? "Saving photo…" : member.photoUpdatedAt ? "Retake photo" : "Take photo"}</button>
     <button type="button" disabled={busy} onClick={() => gallery.current?.click()}>Choose image</button>
+    {busy && <LoadingIndicator label="Saving photo…" />}
     {error && <small className="photo-error" role="alert">{error}</small>}
   </div>;
 }
