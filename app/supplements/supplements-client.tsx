@@ -71,9 +71,10 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
   const [settlementNote, setSettlementNote] = useState("");
   const [correction, setCorrection] = useState<{ action: "voidSale" | "voidSettlement"; recordId: string; free?: boolean } | null>(null);
   const [correctionReason, setCorrectionReason] = useState("");
-  const activeProducts = desk.products.filter((product) => product.active);
+  const ownerDesk = desk.role === "owner" ? desk : null;
+  const activeProducts = ownerDesk?.products.filter((product) => product.active) ?? [];
   const selectedSale = activeProducts.find((product) => product.id === saleProduct) ?? activeProducts[0];
-  const selectedStock = desk.products.find((product) => product.id === stockProduct) ?? desk.products[0];
+  const selectedStock = ownerDesk?.products.find((product) => product.id === stockProduct) ?? ownerDesk?.products[0];
   const stockUnits = desk.products.reduce((sum, product) => sum + product.stock, 0);
 
   useEffect(() => {
@@ -117,7 +118,7 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
     } catch (cause) {
       if (imageFile && savedProductId) {
         const latest = await refresh().catch(() => null);
-        setEditing(latest?.products.find((product) => product.id === savedProductId) ?? null);
+        setEditing(latest?.role === "owner" ? latest.products.find((product) => product.id === savedProductId) ?? null : null);
       }
       const detail = cause instanceof Error ? cause.message : "Could not save.";
       setFailure(imageFile && savedProductId ? `Product saved, but its image was not uploaded: ${detail}` : detail);
@@ -172,7 +173,7 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || "Could not remove the image.");
       const latest = await refresh();
-      setEditing(latest.products.find((product) => product.id === editing.id) ?? null);
+      setEditing(latest.role === "owner" ? latest.products.find((product) => product.id === editing.id) ?? null : null);
       setMessage("Product image removed.");
     } catch (cause) {
       setFailure(cause instanceof Error ? cause.message : "Could not remove the image.");
@@ -208,7 +209,7 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
     <main className="supplement-main">
       <header className="top"><span>Gym desk › <b>Supplements</b></span><span>{desk.supplierName}</span></header>
       <div className="content">
-        <div className="supplement-heading"><div><p className="kicker">CONSIGNMENT STOCK</p><h1>Supplements</h1><p>Track stock, sales, commission, and what is payable to {desk.supplierName}.</p></div><span className="chip">{desk.role === "owner" ? "Manage" : "Read only"}</span></div>
+        <div className="supplement-heading"><div><p className="kicker">CONSIGNMENT STOCK</p><h1>Supplements</h1><p>{desk.role === "owner" ? `Track stock, sales, commission, and what is payable to ${desk.supplierName}.` : "View your stock, supplied units, payments, and payable balance."}</p></div><span className="chip">{desk.role === "owner" ? "Manage" : "Read only"}</span></div>
         {message && !activeForm && <div className="notice" role="status">{message}</div>}
         {failure && !activeForm && <div className="notice error" role="alert">{failure}</div>}
         {desk.role === "owner" && <div className="supplement-action-buttons" aria-label="Supplement actions">
@@ -217,10 +218,12 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
           <button type="button" onClick={() => openForm("sale")}>Record a sale</button>
           <button type="button" onClick={() => openForm("settlement")}>Pay {desk.supplierName}</button>
         </div>}
-        <div className="supplement-stats">
+        <div className={`supplement-stats${desk.role === "supplier" ? " supplier-stats" : ""}`}>
           <div className="stat"><span>Stock remaining</span><strong>{stockUnits}</strong><small>Units across {desk.products.length} products</small></div>
-          <div className="stat"><span>Units sold</span><strong>{desk.summary.soldUnits}</strong><small>{rupees(desk.summary.revenuePaise)} in sales · {desk.summary.freeUnits} free items</small></div>
-          <div className="stat"><span>My commission</span><strong>{rupees(desk.summary.commissionPaise)}</strong><small>Selling value less supplier amount</small></div>
+          {desk.role === "owner" ? <>
+            <div className="stat"><span>Units sold</span><strong>{desk.summary.soldUnits}</strong><small>{rupees(desk.summary.revenuePaise)} in sales · {desk.summary.freeUnits} free items</small></div>
+            <div className="stat"><span>My commission</span><strong>{rupees(desk.summary.commissionPaise)}</strong><small>Selling value less supplier amount</small></div>
+          </> : <div className="stat"><span>Units supplied</span><strong>{desk.summary.suppliedUnits}</strong><small>Units taken from your stock</small></div>}
           <div className="stat payable"><span>Payable to {desk.supplierName}</span><strong>{rupees(desk.summary.payablePaise)}</strong><small>{rupees(desk.summary.supplierEarnedPaise)} earned · {rupees(desk.summary.paidPaise)} paid</small></div>
         </div>
 
@@ -286,14 +289,14 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
         </div>}
 
         <section className="card pad"><div className="supplement-section-title"><div><h2>Products and stock</h2><p>Remaining units include receipts, returns, adjustments, and sales.</p></div></div>
-          {desk.products.length ? <div className="scroll"><table><thead><tr><th>Product</th><th>Remaining</th><th>Selling price</th><th>Supplier amount</th><th>Commission/unit</th>{desk.role === "owner" && <th>Action</th>}</tr></thead><tbody>{desk.products.map((product) => <tr key={product.id}><td><div className="supplement-product-identity">{product.imageUpdatedAt ? <Image unoptimized src={`/api/supplements/${product.id}/image?v=${encodeURIComponent(product.imageUpdatedAt)}`} alt="" width={48} height={48} /> : <span className="supplement-product-placeholder" aria-hidden="true">{product.name.charAt(0).toUpperCase()}</span>}<span><strong>{product.name}</strong><small>{product.sku || "No SKU"}{!product.active && " · Inactive"}</small></span></div></td><td><strong>{product.stock}</strong></td><td>{rupees(product.sellPricePaise)}</td><td>{rupees(product.supplierPricePaise)}</td><td>{rupees(product.sellPricePaise - product.supplierPricePaise)}</td>{desk.role === "owner" && <td><button className="plain" onClick={() => editProduct(product)}>Edit</button></td>}</tr>)}</tbody></table></div> : <p>No products yet. {desk.role === "owner" ? "Add the first product above, then receive stock." : "The owner will add products and stock here."}</p>}
+          {desk.products.length ? <div className="scroll"><table><thead><tr><th>Product</th><th>Remaining</th>{desk.role === "owner" && <th>Selling price</th>}<th>Supplier amount</th>{desk.role === "owner" && <><th>Commission/unit</th><th>Action</th></>}</tr></thead><tbody>{desk.products.map((product) => <tr key={product.id}><td><div className="supplement-product-identity">{product.imageUpdatedAt ? <Image unoptimized src={`/api/supplements/${product.id}/image?v=${encodeURIComponent(product.imageUpdatedAt)}`} alt="" width={48} height={48} /> : <span className="supplement-product-placeholder" aria-hidden="true">{product.name.charAt(0).toUpperCase()}</span>}<span><strong>{product.name}</strong><small>{product.sku || "No SKU"}{!product.active && " · Inactive"}</small></span></div></td><td><strong>{product.stock}</strong></td>{"sellPricePaise" in product && <td>{rupees(product.sellPricePaise)}</td>}<td>{rupees(product.supplierPricePaise)}</td>{"sellPricePaise" in product && <><td>{rupees(product.sellPricePaise - product.supplierPricePaise)}</td><td><button className="plain" onClick={() => editProduct(product)}>Edit</button></td></>}</tr>)}</tbody></table></div> : <p>No products yet. {desk.role === "owner" ? "Add the first product above, then receive stock." : "The owner will add products and stock here."}</p>}
         </section>
 
         <div className="supplement-history-grid">
-          <section className="card pad"><h2>Sales and free items</h2><p>Recent stock taken, with the amounts recorded at the time.</p>{desk.sales.length ? <div className="supplement-history">{desk.sales.map((sale) => <div className="history" key={sale.id}><div className="supplement-record"><strong>{sale.productName} × {sale.quantity}</strong><strong>{sale.kind === "free" ? "Free" : rupees(sale.quantity * sale.sellUnitPaise)}</strong></div><small>{date(sale.soldOn)} · {sale.kind === "free" ? `For ${sale.recipientType === "me" ? "me" : "family member"}${sale.recipientName ? ` (${sale.recipientName})` : ""} · Supplier ${rupees(sale.quantity * sale.supplierUnitPaise)}` : `Supplier ${rupees(sale.quantity * sale.supplierUnitPaise)} · Commission ${rupees(sale.quantity * (sale.sellUnitPaise - sale.supplierUnitPaise))}`}</small>{sale.voidedAt ? <small>Corrected: {sale.voidReason}</small> : desk.role === "owner" && <button className="plain" onClick={() => { setCorrection({ action: "voidSale", recordId: sale.id, free: sale.kind === "free" }); setCorrectionReason(""); }}>Correct {sale.kind === "free" ? "free item" : "sale"}</button>}</div>)}</div> : <p>No sales or free items recorded.</p>}</section>
-          <section className="card pad"><h2>Payments to supplier</h2><p>Only payments actually made reduce the payable balance.</p>{desk.settlements.length ? <div className="supplement-history">{desk.settlements.map((payment) => <div className="history" key={payment.id}><div className="supplement-record"><strong>{rupees(payment.amountPaise)}</strong><span>{payment.method}</span></div><small>{date(payment.paidOn)}{payment.note && ` · ${payment.note}`}</small>{payment.voidedAt ? <small>Corrected: {payment.voidReason}</small> : desk.role === "owner" && <button className="plain" onClick={() => { setCorrection({ action: "voidSettlement", recordId: payment.id }); setCorrectionReason(""); }}>Correct payment</button>}</div>)}</div> : <p>No supplier payments recorded.</p>}</section>
+          <section className="card pad"><h2>{desk.role === "owner" ? "Sales and free items" : "Units supplied"}</h2><p>{desk.role === "owner" ? "Recent stock taken, with the amounts recorded at the time." : "Recent units taken from your stock and their supplier amounts."}</p>{desk.sales.length ? <div className="supplement-history">{desk.sales.map((sale) => <div className="history" key={sale.id}><div className="supplement-record"><strong>{sale.productName} × {sale.quantity}</strong><strong>{"sellUnitPaise" in sale ? sale.kind === "free" ? "Free" : rupees(sale.quantity * sale.sellUnitPaise) : rupees(sale.quantity * sale.supplierUnitPaise)}</strong></div><small>{date(sale.soldOn)}{"sellUnitPaise" in sale && <> · {sale.kind === "free" ? `For ${sale.recipientType === "me" ? "me" : "family member"}${sale.recipientName ? ` (${sale.recipientName})` : ""} · Supplier ${rupees(sale.quantity * sale.supplierUnitPaise)}` : `Supplier ${rupees(sale.quantity * sale.supplierUnitPaise)} · Commission ${rupees(sale.quantity * (sale.sellUnitPaise - sale.supplierUnitPaise))}`}</>}</small>{sale.voidedAt ? <small>Corrected{"voidReason" in sale ? `: ${sale.voidReason}` : ""}</small> : "sellUnitPaise" in sale && <button className="plain" onClick={() => { setCorrection({ action: "voidSale", recordId: sale.id, free: sale.kind === "free" }); setCorrectionReason(""); }}>Correct {sale.kind === "free" ? "free item" : "sale"}</button>}</div>)}</div> : <p>No units supplied yet.</p>}</section>
+          <section className="card pad"><h2>Payments to supplier</h2><p>Only payments actually made reduce the payable balance.</p>{desk.settlements.length ? <div className="supplement-history">{desk.settlements.map((payment) => <div className="history" key={payment.id}><div className="supplement-record"><strong>{rupees(payment.amountPaise)}</strong><span>{payment.method}</span></div><small>{date(payment.paidOn)}{"note" in payment && payment.note && ` · ${payment.note}`}</small>{payment.voidedAt ? <small>Corrected{"voidReason" in payment ? `: ${payment.voidReason}` : ""}</small> : "note" in payment && <button className="plain" onClick={() => { setCorrection({ action: "voidSettlement", recordId: payment.id }); setCorrectionReason(""); }}>Correct payment</button>}</div>)}</div> : <p>No supplier payments recorded.</p>}</section>
         </div>
-        <section className="card pad"><h2>Stock movement history</h2>{desk.movements.length ? <div className="supplement-history">{desk.movements.map((movement) => <div className="history" key={movement.id}><div className="supplement-record"><strong>{movement.productName}</strong><strong>{movement.delta > 0 ? "+" : ""}{movement.delta} units</strong></div><small>{movement.kind} · {date(movement.recordedAt)}{movement.note && ` · ${movement.note}`}</small></div>)}</div> : <p>No stock movements recorded.</p>}</section>
+        {ownerDesk && <section className="card pad"><h2>Stock movement history</h2>{ownerDesk.movements.length ? <div className="supplement-history">{ownerDesk.movements.map((movement) => <div className="history" key={movement.id}><div className="supplement-record"><strong>{movement.productName}</strong><strong>{movement.delta > 0 ? "+" : ""}{movement.delta} units</strong></div><small>{movement.kind} · {date(movement.recordedAt)}{movement.note && ` · ${movement.note}`}</small></div>)}</div> : <p>No stock movements recorded.</p>}</section>}
       </div>
     </main>
     {correction && <div className="modal-backdrop"><div className="modal card pad" role="dialog" aria-modal="true" aria-label="Correct record"><h2>Correct record</h2><p>The original record stays in the history with your reason. {correction.action === "voidSale" ? `The ${correction.free ? "free item" : "sale"} will no longer count, and its units return to stock.` : "The payment will no longer reduce the supplier balance."}</p><form onSubmit={(event) => handleSubmit(event, async () => { const saved = await save({ ...correction, reason: correctionReason }, "Record corrected."); if (saved) setCorrection(null); })}><label>Reason<input required maxLength={300} value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} /></label><div className="actions"><button className="danger" disabled={busy}>Confirm correction</button><button type="button" onClick={() => setCorrection(null)}>Cancel</button></div></form></div></div>}

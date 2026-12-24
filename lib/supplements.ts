@@ -51,15 +51,47 @@ export type StockMovement = {
   recordedAt: string;
 };
 
-export type SupplementDesk = {
-  role: "owner" | "supplier";
+type SupplementSummary = { soldUnits: number; freeUnits: number; revenuePaise: number; supplierEarnedPaise: number; commissionPaise: number; paidPaise: number; payablePaise: number };
+
+export type OwnerSupplementDesk = {
+  role: "owner";
   supplierName: string;
   products: SupplementProduct[];
   sales: SupplementSale[];
   settlements: SupplementSettlement[];
   movements: StockMovement[];
-  summary: { soldUnits: number; freeUnits: number; revenuePaise: number; supplierEarnedPaise: number; commissionPaise: number; paidPaise: number; payablePaise: number };
+  summary: SupplementSummary;
 };
+
+export type SupplierSupplementDesk = {
+  role: "supplier";
+  supplierName: string;
+  products: Pick<SupplementProduct, "id" | "name" | "sku" | "supplierPricePaise" | "active" | "stock" | "imageUpdatedAt">[];
+  sales: Pick<SupplementSale, "id" | "productName" | "quantity" | "supplierUnitPaise" | "soldOn" | "voidedAt">[];
+  settlements: Pick<SupplementSettlement, "id" | "amountPaise" | "paidOn" | "method" | "voidedAt">[];
+  summary: Pick<SupplementSummary, "supplierEarnedPaise" | "paidPaise" | "payablePaise"> & { suppliedUnits: number };
+};
+
+export type SupplementDesk = OwnerSupplementDesk | SupplierSupplementDesk;
+
+function supplierView(desk: OwnerSupplementDesk): SupplierSupplementDesk {
+  return {
+    role: "supplier",
+    supplierName: desk.supplierName,
+    products: desk.products.map(({ id, name, sku, supplierPricePaise, active, stock, imageUpdatedAt }) =>
+      ({ id, name, sku, supplierPricePaise, active, stock, imageUpdatedAt })),
+    sales: desk.sales.map(({ id, productName, quantity, supplierUnitPaise, soldOn, voidedAt }) =>
+      ({ id, productName, quantity, supplierUnitPaise, soldOn, voidedAt })),
+    settlements: desk.settlements.map(({ id, amountPaise, paidOn, method, voidedAt }) =>
+      ({ id, amountPaise, paidOn, method, voidedAt })),
+    summary: {
+      suppliedUnits: desk.summary.soldUnits + desk.summary.freeUnits,
+      supplierEarnedPaise: desk.summary.supplierEarnedPaise,
+      paidPaise: desk.summary.paidPaise,
+      payablePaise: desk.summary.payablePaise,
+    },
+  };
+}
 
 export async function getSupplementActor() {
   const user = await getGymUser();
@@ -116,8 +148,8 @@ export async function getSupplementDesk(actor: NonNullable<Awaited<ReturnType<ty
   const revenuePaise = Number(total.revenuePaise);
   const supplierEarnedPaise = Number(total.supplierEarnedPaise);
   const paidPaise = Number(total.paidPaise);
-  return {
-    role: actor.role,
+  const desk: OwnerSupplementDesk = {
+    role: "owner",
     supplierName: (supplier.results[0] as { name: string } | undefined)?.name ?? "Supplier",
     products: products.results as SupplementProduct[],
     sales: sales.results as SupplementSale[],
@@ -129,4 +161,5 @@ export async function getSupplementDesk(actor: NonNullable<Awaited<ReturnType<ty
       paidPaise, payablePaise: supplierEarnedPaise - paidPaise,
     },
   };
+  return actor.role === "owner" ? desk : supplierView(desk);
 }
