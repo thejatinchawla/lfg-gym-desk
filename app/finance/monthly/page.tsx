@@ -51,12 +51,15 @@ export default async function MonthlyFinancePage({ searchParams }: { searchParam
             <div><dt>Personal training received</dt><dd>{rupees(report.amounts.pt_paise)}</dd></div>
             <div><dt>Protein and supplement sales</dt><dd>{rupees(report.proteinPaise)}</dd></div>
           </dl>
-          <small>Supplement sales use the full sale price. Supplier payments are outside this report.</small>
         </section>
         <section className="card pad">
           <h2>Expenses</h2>
-          {!report.amounts.revision && <p>No expense amounts have been entered for this month.</p>}
-          <dl>{monthlyExpenseFields.map(([name, label]) => <div key={name}><dt>{label}</dt><dd>{rupees(report.amounts[name])}</dd></div>)}</dl>
+          {!report.amounts.revision && <p>No manual expenses have been entered for this month.</p>}
+          <dl>
+            {monthlyExpenseFields.map(([name, label]) => <div key={name}><dt>{label}</dt><dd>{rupees(report.amounts[name])}</dd></div>)}
+            <div><dt>Protein supplier payments</dt><dd>{rupees(report.supplierPaymentsPaise)}</dd></div>
+          </dl>
+          <small>Supplier payments come from Supplements and count on the date paid.</small>
         </section>
       </div>
 

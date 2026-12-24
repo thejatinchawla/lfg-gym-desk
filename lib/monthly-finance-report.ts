@@ -13,11 +13,18 @@ export async function getMonthlyFinanceReport(month: string, today: string) {
     ) AS "membershipPaise", (
       SELECT COALESCE(sum(quantity::bigint*sellunitpaise),0) FROM supplement_sales
       WHERE soldon>=? AND soldon<? AND kind='sale' AND voidedat IS NULL
-    ) AS "proteinPaise"
+    ) AS "proteinPaise", (
+      SELECT COALESCE(sum(amountpaise),0) FROM supplement_settlements
+      WHERE paidon>=? AND paidon<? AND voidedat IS NULL
+    ) AS "supplierPaymentsPaise"
     FROM (SELECT ?::text AS month) selected
     LEFT JOIN monthly_finances f USING (month)
-  `).bind(firstDay, end, firstDay, end, month).first<
-    Partial<MonthlyFinanceInputs> & { membershipPaise: number | string; proteinPaise: number | string }
+  `).bind(firstDay, end, firstDay, end, firstDay, end, month).first<
+    Partial<MonthlyFinanceInputs> & {
+      membershipPaise: number | string;
+      proteinPaise: number | string;
+      supplierPaymentsPaise: number | string;
+    }
   >();
 
   const amounts: MonthlyFinanceInputs = {
@@ -31,7 +38,8 @@ export async function getMonthlyFinanceReport(month: string, today: string) {
   };
   const membershipPaise = Number(row?.membershipPaise ?? 0);
   const proteinPaise = Number(row?.proteinPaise ?? 0);
+  const supplierPaymentsPaise = Number(row?.supplierPaymentsPaise ?? 0);
   const incomePaise = membershipPaise + proteinPaise + amounts.pt_paise;
-  const expensesPaise = monthlyExpenseFields.reduce((sum, [key]) => sum + amounts[key], 0);
-  return { amounts, membershipPaise, proteinPaise, incomePaise, expensesPaise, netPaise: incomePaise - expensesPaise };
+  const expensesPaise = monthlyExpenseFields.reduce((sum, [key]) => sum + amounts[key], supplierPaymentsPaise);
+  return { amounts, membershipPaise, proteinPaise, supplierPaymentsPaise, incomePaise, expensesPaise, netPaise: incomePaise - expensesPaise };
 }
