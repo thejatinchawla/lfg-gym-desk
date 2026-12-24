@@ -1,6 +1,7 @@
 "use client";
 import StaffPanel from "./staff-panel";
 import LoadingIndicator from "./loading-indicator";
+import LfgBrand from "./lfg-brand";
 import { MemberPhotoCapture, MemberPortrait, uploadMemberPhoto } from "./member-photo";
 import { browserAuth } from "../lib/supabase-browser";
 import { useRouter } from "next/navigation";
@@ -715,13 +716,13 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
       {busy && <LoadingIndicator label="Updating gym records…" floating />}
       <div className="mobile-header">
         <button ref={menuTriggerRef} type="button" aria-label="Open menu" aria-expanded={menuOpen} aria-controls="desk-sidebar" onClick={() => setMenuOpen(true)}><Menu size={21} /><span>Menu</span></button>
-        <strong className="lfg-wordmark">LFG <span>FITNESS</span></strong>
+        <strong className="lfg-wordmark"><LfgBrand /></strong>
       </div>
       {menuOpen && <button className="mobile-scrim" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
       <aside id="desk-sidebar" ref={menuSidebarRef} className={`app-sidebar${menuOpen ? " open" : ""}`} onKeyDown={onMenuKeyDown}>
         <button ref={menuCloseRef} className="mobile-menu-close" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={20} /></button>
         <div className="brand">
-          <strong className="lfg-wordmark">LFG <span>FITNESS</span></strong>
+          <strong className="lfg-wordmark"><LfgBrand /></strong>
         </div>
         <div className="location">
           <MapPin size={16} /> Boisar

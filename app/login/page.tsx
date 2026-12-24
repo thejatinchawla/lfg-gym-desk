@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { browserAuth } from "../../lib/supabase-browser";
 import LoadingIndicator from "../loading-indicator";
+import LfgBrand from "../lfg-brand";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -43,7 +44,7 @@ export default function LoginPage() {
   return (
     <main className="auth-screen">
       <form className="auth-card" onSubmit={submit}>
-        <h1 className="lfg-wordmark">LFG <span>FITNESS</span></h1>
+        <h1 className="lfg-wordmark"><LfgBrand /></h1>
         <p>{recover ? "Enter your account email to get a password reset link." : "Sign in with your LFG Fitness account."}</p>
         <label>Email<input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         {!recover && <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>}

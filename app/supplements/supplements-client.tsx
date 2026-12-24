@@ -10,6 +10,7 @@ import type { SupplementDesk, SupplementProduct } from "../../lib/supplements";
 import { Menu, X } from "lucide-react";
 import { useMobileMenuFocus } from "../use-mobile-menu-focus";
 import LoadingIndicator from "../loading-indicator";
+import LfgBrand from "../lfg-brand";
 
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const date = (value: string) => new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -188,12 +189,12 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
     {busy && <LoadingIndicator label="Updating supplements…" floating />}
     <div className="mobile-header">
       <button ref={menuTriggerRef} type="button" aria-label="Open menu" aria-expanded={menuOpen} aria-controls="supplements-sidebar" onClick={() => setMenuOpen(true)}><Menu size={21} /><span>Menu</span></button>
-      <strong className="lfg-wordmark">LFG <span>FITNESS</span></strong>
+      <strong className="lfg-wordmark"><LfgBrand /></strong>
     </div>
     {menuOpen && <button className="mobile-scrim" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
     <aside id="supplements-sidebar" ref={menuSidebarRef} className={`app-sidebar${menuOpen ? " open" : ""}`} onKeyDown={onMenuKeyDown}>
       <button ref={menuCloseRef} className="mobile-menu-close" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={20} /></button>
-      <div className="brand"><strong className="lfg-wordmark">LFG <span>FITNESS</span></strong></div>
+      <div className="brand"><strong className="lfg-wordmark"><LfgBrand /></strong></div>
       <div className="location">Boisar · {desk.supplierName}</div>
       <nav aria-label="Main navigation">
         {desk.role === "owner" && <Link href="/" onClick={() => setMenuOpen(false)}>Front desk</Link>}

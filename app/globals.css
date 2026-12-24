@@ -148,11 +148,20 @@ aside {
   padding: 0 12px;
 }
 .lfg-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: white;
+  font-size: 14px;
   font-weight: 900;
   white-space: nowrap;
 }
-.lfg-wordmark span { color: #ff514a; }
+.lfg-wordmark img {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+.lfg-brand-accent { color: #ff514a; }
 .location {
   margin: 20px 12px 28px;
   display: flex;
@@ -228,8 +237,9 @@ nav a {
   padding: 8px 12px;
   border-radius: 8px;
   background: #1b1e20;
-  font-size: 24px;
+  font-size: clamp(18px, 5.8vw, 24px);
 }
+.auth-card .lfg-wordmark img { width: 44px; height: 44px; }
 .auth-card label { display: grid; gap: 7px; font-size: 14px; font-weight: 650; }
 .auth-card input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; }
 .auth-card a { color: var(--red); }
