@@ -2,6 +2,16 @@
 
 An internal front desk for Lucky’s Fitness Gym in Boisar. The Vercel app uses Supabase Auth for staff sign-in and stores members, subscription periods, payments and attendance in Supabase PostgreSQL. The local app uses the same Supabase project when its server secrets are configured.
 
+## Install Gym Desk
+
+Open the hosted Gym Desk URL over HTTPS.
+
+- **Android (Chrome)** — Open the browser menu and choose **Add to Home screen**, then **Install** if prompted.
+- **iPhone (Safari)** — Tap **Share**, then **Add to Home Screen**. Turn on **Open as Web App** if shown, then tap **Add**.
+- **Desktop (Chrome or Edge)** — Use the install icon in the address bar or the install option in the browser menu.
+
+Launch Gym Desk from its app icon and sign in with your staff account. Member enrollment and payments require an internet connection. Fingerprints are still scanned on the K30 terminal with the bridge running.
+
 ## Front desk
 
 1. Choose **Add member**, enter their details and access role, optionally capture a client photo with the mobile camera, then save. Each member has a dedicated `/members/<reader-id>` page for their photo, profile, access, subscription history, payment, and management actions. The photo also appears beside their name in the Members list. On the member page, use **Take photo** or **Choose image** to add or replace it later. Photos are resized as JPEGs before saving and are available only to signed-in owner and front desk users. Ordinary members continue to the subscription step on that page; owners, trainers, and staff / employees skip fees and subscriptions.
