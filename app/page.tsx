@@ -22,7 +22,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const requested = (await searchParams).tab;
   const tab = deskTabFromSlug(typeof requested === "string" ? requested : undefined);
   const initialTab = actor.role === "finance" ? "Finance"
-    : tab === "Finance" || (actor.role === "front_desk" && tab === "Staff & backup") ? "Overview"
+    : actor.role === "front_desk" && (tab === "Finance" || tab === "Staff & backup") ? "Overview"
     : tab;
   return <DeskApp role={actor.role} initialTab={initialTab} />;
 }
