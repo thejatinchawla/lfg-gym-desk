@@ -67,8 +67,14 @@ export async function getSupplementActor() {
   const email = user.email.trim().toLowerCase();
   if (email === process.env.GYM_OWNER_EMAIL.trim().toLowerCase())
     return { user, role: "owner" as const, supplier: supplierId };
-  const supplier = await getDb().prepare("SELECT id FROM supplement_suppliers WHERE loginEmail=? AND active=1")
-    .bind(email).first<{ id: string }>();
+  const supplier = await getDb().prepare(`
+    SELECT s.id FROM supplement_suppliers s WHERE s.active=1 AND
+      (s.loginEmail=? OR EXISTS (
+        SELECT 1 FROM supplement_supplier_logins l
+        WHERE l.supplier=s.id AND l.email=? AND l.active=1
+      ))
+    ORDER BY s.id LIMIT 1
+  `).bind(email,email).first<{ id: string }>();
   return supplier ? { user, role: "supplier" as const, supplier: supplier.id } : null;
 }
 
