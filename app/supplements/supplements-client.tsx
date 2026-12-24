@@ -77,12 +77,13 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
   const selectedSale = activeProducts.find((product) => product.id === saleProduct) ?? activeProducts[0];
   const selectedStock = ownerDesk?.products.find((product) => product.id === stockProduct) ?? ownerDesk?.products[0];
   const stockUnits = desk.products.reduce((sum, product) => sum + product.stock, 0);
-  const stockValue = ownerDesk?.products.reduce(
-    (total, product) => ({
-      retailPaise: total.retailPaise + product.stock * product.sellPricePaise,
-      supplierPaise: total.supplierPaise + product.stock * product.supplierPricePaise,
-    }),
-    { retailPaise: 0, supplierPaise: 0 },
+  const supplierStockPaise = desk.products.reduce(
+    (sum, product) => sum + product.stock * product.supplierPricePaise,
+    0,
+  );
+  const retailStockPaise = ownerDesk?.products.reduce(
+    (sum, product) => sum + product.stock * product.sellPricePaise,
+    0,
   );
 
   useEffect(() => {
@@ -231,10 +232,10 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
             <span>Stock remaining</span>
             <strong>{stockUnits}</strong>
             <small>Units across {desk.products.length} products</small>
-            {stockValue && <small>
-              Retail value: <b>{rupees(stockValue.retailPaise)}</b><br />
-              Supplier value: <b>{rupees(stockValue.supplierPaise)}</b>
-            </small>}
+            <small>
+              {retailStockPaise !== undefined && <>Retail value: <b>{rupees(retailStockPaise)}</b><br /></>}
+              Supplier value: <b>{rupees(supplierStockPaise)}</b>
+            </small>
           </div>
           {desk.role === "owner" ? <>
             <div className="stat"><span>Units sold</span><strong>{desk.summary.soldUnits}</strong><small>{rupees(desk.summary.revenuePaise)} in sales · {desk.summary.freeUnits} free items</small></div>
