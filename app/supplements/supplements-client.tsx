@@ -188,12 +188,12 @@ export default function SupplementsClient({ initial }: { initial: SupplementDesk
     {busy && <LoadingIndicator label="Updating supplements…" floating />}
     <div className="mobile-header">
       <button ref={menuTriggerRef} type="button" aria-label="Open menu" aria-expanded={menuOpen} aria-controls="supplements-sidebar" onClick={() => setMenuOpen(true)}><Menu size={21} /><span>Menu</span></button>
-      <strong>GYM DESK</strong>
+      <strong className="lfg-wordmark">LFG <span>FITNESS</span></strong>
     </div>
     {menuOpen && <button className="mobile-scrim" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
     <aside id="supplements-sidebar" ref={menuSidebarRef} className={`app-sidebar${menuOpen ? " open" : ""}`} onKeyDown={onMenuKeyDown}>
       <button ref={menuCloseRef} className="mobile-menu-close" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={20} /></button>
-      <div className="brand"><Image src="/lfg-mark.webp" alt="LFG" width={52} height={42} /><span>GYM DESK</span></div>
+      <div className="brand"><strong className="lfg-wordmark">LFG <span>FITNESS</span></strong></div>
       <div className="location">Boisar · {desk.supplierName}</div>
       <nav aria-label="Main navigation">
         {desk.role === "owner" && <Link href="/" onClick={() => setMenuOpen(false)}>Front desk</Link>}

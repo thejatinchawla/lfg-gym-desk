@@ -36,7 +36,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     return Response.json({ error: "Member management access required." }, { status: 403, headers: privateHeaders });
   const origin = request.headers.get("origin");
   if ((origin && origin !== new URL(request.url).origin) || request.headers.get("content-type") !== "image/jpeg")
-    return Response.json({ error: "Upload a JPEG photo from Gym Desk." }, { status: 400, headers: privateHeaders });
+    return Response.json({ error: "Upload a JPEG photo from LFG Fitness." }, { status: 400, headers: privateHeaders });
   const id = await readerId(context);
   if (!id) return Response.json({ error: "Invalid member ID." }, { status: 400, headers: privateHeaders });
   if (Number(request.headers.get("content-length") ?? 0) > 48000)

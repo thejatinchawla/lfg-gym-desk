@@ -1,16 +1,16 @@
-# LFG Gym Desk
+# LFG Fitness
 
 An internal front desk for Lucky’s Fitness Gym in Boisar. The Vercel app uses Supabase Auth for staff sign-in and stores members, subscription periods, payments and attendance in Supabase PostgreSQL. The local app uses the same Supabase project when its server secrets are configured.
 
-## Install Gym Desk
+## Install LFG Fitness
 
-Open the hosted Gym Desk URL over HTTPS.
+Open the hosted LFG Fitness URL over HTTPS.
 
 - **Android (Chrome)** — Open the browser menu and choose **Add to Home screen**, then **Install** if prompted.
 - **iPhone (Safari)** — Tap **Share**, then **Add to Home Screen**. Turn on **Open as Web App** if shown, then tap **Add**.
 - **Desktop (Chrome or Edge)** — Use the install icon in the address bar or the install option in the browser menu.
 
-Launch Gym Desk from its app icon and sign in with your staff account. Member enrollment and payments require an internet connection. Fingerprints are still scanned on the K30 terminal with the bridge running.
+Launch LFG Fitness from its app icon and sign in with your staff account. Member enrollment and payments require an internet connection. Fingerprints are still scanned on the K30 terminal with the bridge running.
 
 ## Front desk
 

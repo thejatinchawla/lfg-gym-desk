@@ -3,12 +3,12 @@ import "./globals.css";
 import CheckInToastProvider from "./check-in-toast";
 
 export const metadata: Metadata = {
-  title: "LFG · Front desk",
+  title: "LFG Fitness",
   description:
     "Lucky’s Fitness Gym member desk, attendance and reader simulator.",
   icons: {
-    icon: "/lfg-mark.webp",
-    apple: { url: "/lfg-app-192.png", sizes: "192x192", type: "image/png" },
+    icon: "/lfg-fitness-192.png",
+    apple: { url: "/lfg-fitness-192.png", sizes: "192x192", type: "image/png" },
   },
 };
 

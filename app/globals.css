@@ -145,21 +145,14 @@ aside {
   flex-direction: column;
 }
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
   padding: 0 12px;
 }
-.brand img {
-  width: 52px;
-  height: 42px;
-  object-fit: contain;
+.lfg-wordmark {
+  color: white;
+  font-weight: 900;
+  white-space: nowrap;
 }
-.brand span {
-  font-size: 14px;
-  letter-spacing: 0.12em;
-  font-weight: 800;
-}
+.lfg-wordmark span { color: #ff514a; }
 .location {
   margin: 20px 12px 28px;
   display: flex;
@@ -230,7 +223,13 @@ nav a {
   border-radius: 16px;
   box-shadow: 0 16px 50px #1b1e2014;
 }
-.auth-card img { margin-bottom: 2px; }
+.auth-card .lfg-wordmark {
+  justify-self: start;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #1b1e20;
+  font-size: 24px;
+}
 .auth-card label { display: grid; gap: 7px; font-size: 14px; font-weight: 650; }
 .auth-card input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; }
 .auth-card a { color: var(--red); }
@@ -935,7 +934,6 @@ dialog form > .primary:last-child {
     padding: 0 20px;
   }
   .brand {
-    gap: 6px;
     padding: 0;
   }
   .stat {
@@ -1023,13 +1021,6 @@ dialog form > .primary:last-child {
     border: 0;
     background: transparent;
     color: white;
-  }
-  .brand img {
-    width: 36px;
-    height: 28px;
-  }
-  .brand span {
-    font-size: 12px;
   }
   .location { margin: 20px 12px 26px; }
   .aside-foot { margin-top: auto; padding-bottom: 10px; }

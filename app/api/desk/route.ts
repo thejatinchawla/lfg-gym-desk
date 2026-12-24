@@ -15,7 +15,7 @@ const error = (message: string, status = 400) =>
 
 export async function GET() {
   const actor = await getDeskActor();
-  if (!actor) return error("Gym Desk access required.", 403);
+  if (!actor) return error("LFG Fitness access required.", 403);
   const db = getDb();
   const [members, terms, entries, payments] = await db.batch([
     db.prepare(
@@ -89,7 +89,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const actor = await getDeskActor();
-  if (!actor) return error("Gym Desk access required.", 403);
+  if (!actor) return error("LFG Fitness access required.", 403);
   const origin = request.headers.get("origin");
   if (
     (origin && origin !== new URL(request.url).origin) ||

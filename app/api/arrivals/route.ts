@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const actor = await getDeskActor();
   if (!actor || actor.role === "finance") {
-    return Response.json({ error: "Gym Desk access required." }, { status: 403 });
+    return Response.json({ error: "LFG Fitness access required." }, { status: 403 });
   }
 
   const today = gymDay();

@@ -42,11 +42,11 @@ export default function ResetPasswordPage() {
 
   return <main className="auth-screen">
     <div className="auth-card">
-      <p className="kicker">GYM DESK / ACCOUNT</p>
+      <p className="kicker">LFG FITNESS / ACCOUNT</p>
       <h1>Reset password</h1>
       {loading ? <LoadingIndicator label="Checking reset link…" /> : done ? <>
-        <p className="notice" role="status">Password updated. You can now open Gym Desk.</p>
-        <Link href="/">Open Gym Desk</Link>
+        <p className="notice" role="status">Password updated. You can now open LFG Fitness.</p>
+        <Link href="/">Open LFG Fitness</Link>
       </> : ready ? <form onSubmit={submit} className="reset-password-form">
         <label>New password<input type="password" autoComplete="new-password" minLength={12} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
         <label>Confirm password<input type="password" autoComplete="new-password" minLength={12} required value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>

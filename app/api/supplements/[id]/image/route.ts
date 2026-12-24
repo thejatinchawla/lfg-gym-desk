@@ -35,7 +35,7 @@ export async function PUT(request: Request, context: Context) {
   const actor = await getSupplementActor();
   if (actor?.role !== "owner") return Response.json({ error: "Owner access required." }, { status: 403, headers: privateHeaders });
   if (!sameOrigin(request) || request.headers.get("content-type") !== "image/jpeg")
-    return Response.json({ error: "Upload a JPEG image from Gym Desk." }, { status: 400, headers: privateHeaders });
+    return Response.json({ error: "Upload a JPEG image from LFG Fitness." }, { status: 400, headers: privateHeaders });
   const id = await productId(context);
   if (!id) return Response.json({ error: "Invalid product ID." }, { status: 400, headers: privateHeaders });
   if (Number(request.headers.get("content-length") ?? 0) > 48000)

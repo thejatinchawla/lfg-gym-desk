@@ -14,7 +14,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     if ((await getSupplementActor())?.role === "supplier") redirect("/supplements");
     return (
       <main className="content">
-        <h1>Gym Desk access required</h1>
+        <h1>LFG Fitness access required</h1>
         <p>Ask the gym owner to enable your staff account.</p>
       </main>
     );

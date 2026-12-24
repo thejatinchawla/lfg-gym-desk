@@ -23,14 +23,14 @@ export default function AccountSettings({ email }: { email: string }) {
   return (
     <main className="auth-screen">
       <form className="auth-card" onSubmit={save}>
-        <p className="kicker">GYM DESK / ACCOUNT</p>
+        <p className="kicker">LFG FITNESS / ACCOUNT</p>
         <h1>Your account</h1>
         <p>{email}</p>
         <label>New password<input type="password" autoComplete="new-password" minLength={12} required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         {message && <p className="notice" role="status">{message}</p>}
         {busy && <LoadingIndicator label="Updating password…" />}
         <button type="submit" disabled={busy}>{busy ? "Saving…" : "Change password"}</button>
-        <Link href="/">Back to Gym Desk</Link>
+        <Link href="/">Back to LFG Fitness</Link>
       </form>
     </main>
   );

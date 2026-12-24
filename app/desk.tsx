@@ -5,7 +5,6 @@ import { MemberPhotoCapture, MemberPortrait, uploadMemberPhoto } from "./member-
 import { browserAuth } from "../lib/supabase-browser";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
 import { staffLabels, type Role } from "../lib/staff";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMobileMenuFocus } from "./use-mobile-menu-focus";
@@ -716,14 +715,13 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
       {busy && <LoadingIndicator label="Updating gym records…" floating />}
       <div className="mobile-header">
         <button ref={menuTriggerRef} type="button" aria-label="Open menu" aria-expanded={menuOpen} aria-controls="desk-sidebar" onClick={() => setMenuOpen(true)}><Menu size={21} /><span>Menu</span></button>
-        <strong>GYM DESK</strong>
+        <strong className="lfg-wordmark">LFG <span>FITNESS</span></strong>
       </div>
       {menuOpen && <button className="mobile-scrim" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
       <aside id="desk-sidebar" ref={menuSidebarRef} className={`app-sidebar${menuOpen ? " open" : ""}`} onKeyDown={onMenuKeyDown}>
         <button ref={menuCloseRef} className="mobile-menu-close" type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={20} /></button>
         <div className="brand">
-          <Image src="/lfg-mark.webp" alt="LFG" width={52} height={42} />
-          <span>GYM DESK</span>
+          <strong className="lfg-wordmark">LFG <span>FITNESS</span></strong>
         </div>
         <div className="location">
           <MapPin size={16} /> Boisar
@@ -1237,7 +1235,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
         </div>
       </main>}
       {memberPageId && !desk && <main className="member-workspace"><LoadingIndicator label="Loading member record…" /></main>}
-      {memberPageId && desk && !profile && <main className="member-workspace"><h1>Member not found</h1><p>This member may have been deleted.</p><Link href="/">Back to Gym Desk</Link></main>}
+      {memberPageId && desk && !profile && <main className="member-workspace"><h1>Member not found</h1><p>This member may have been deleted.</p><Link href="/">Back to LFG Fitness</Link></main>}
       {fingerprintWarning && (
         <Dialog title="Membership fee pending" close={() => setFingerprintWarning(null)}>
           {canChangeAccess ? <>
@@ -1735,7 +1733,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 },
               );
             }}>
-              <p>This permanently removes {profile.name}, their subscriptions, payments, and attendance history from Gym Desk. The K30 bridge will delete their device user and encrypted fingerprint backup on its next sync. Existing exported backups are unchanged.</p>
+              <p>This permanently removes {profile.name}, their subscriptions, payments, and attendance history from LFG Fitness. The K30 bridge will delete their device user and encrypted fingerprint backup on its next sync. Existing exported backups are unchanged.</p>
               <label>
                 <span>Type <strong>{profile.name}</strong> to confirm</span>
                 <input name="confirmName" autoComplete="off" required />
@@ -1762,7 +1760,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
               });
             }}>
               <p>Remove the {rupees(selectedPayment.amountPaise / 100)} {selectedPayment.method} payment recorded on {dateLabel(selectedPayment.paidOn)} for {profile.name}’s {planName(paymentTerm.plan)} subscription?</p>
-              <p>This changes Gym Desk’s balance only. It does not refund money. If the subscription becomes unpaid, K30 fingerprint access follows any approval recorded for this subscription.</p>
+              <p>This changes LFG Fitness’s balance only. It does not refund money. If the subscription becomes unpaid, K30 fingerprint access follows any approval recorded for this subscription.</p>
               <label>Type DELETE to confirm<input name="confirmText" required autoComplete="off" pattern="DELETE" /></label>
               <div className="actions">
                 <button type="button" onClick={() => setPanel({ kind: "profile", member: profile })}>Cancel</button>

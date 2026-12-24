@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { browserAuth } from "../../lib/supabase-browser";
 import LoadingIndicator from "../loading-indicator";
@@ -44,10 +43,8 @@ export default function LoginPage() {
   return (
     <main className="auth-screen">
       <form className="auth-card" onSubmit={submit}>
-        <Image src="/lfg-mark.webp" alt="LFG" width={72} height={58} />
-        <p className="kicker">LUCKY’S FITNESS GYM</p>
-        <h1>Gym Desk</h1>
-        <p>{recover ? "Enter your account email to get a password reset link." : "Sign in with your Gym Desk account."}</p>
+        <h1 className="lfg-wordmark">LFG <span>FITNESS</span></h1>
+        <p>{recover ? "Enter your account email to get a password reset link." : "Sign in with your LFG Fitness account."}</p>
         <label>Email<input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         {!recover && <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>}
         {error && <p className="notice error" role="alert">{error}</p>}
