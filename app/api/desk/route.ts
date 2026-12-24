@@ -21,9 +21,13 @@ export async function GET() {
     db.prepare(
       actor.role === "finance"
         ? "SELECT m.id,m.name,'' AS phone,NULL AS birthDate,0 AS whatsappOptIn,0 AS birthdayOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,EXISTS(SELECT 1 FROM k30_pending_deletions WHERE readerId=m.id) AS fingerprintResetPending,NULL AS photoUpdatedAt FROM members m ORDER BY lower(m.name)"
+        : actor.role === "front_desk"
+        ? "SELECT m.id,m.name,CASE WHEN m.role='member' THEN m.phone ELSE '' END AS phone,NULL AS birthDate,0 AS whatsappOptIn,0 AS birthdayOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,EXISTS(SELECT 1 FROM k30_pending_deletions WHERE readerId=m.id) AS fingerprintResetPending,CASE WHEN m.role='member' THEN (SELECT updatedAt FROM member_photos WHERE member=m.id) ELSE NULL END AS photoUpdatedAt FROM members m ORDER BY lower(m.name)"
         : "SELECT m.id,m.name,m.phone,m.birthDate,m.whatsappOptIn,m.birthdayOptIn,m.role,m.paused,m.archivedAt,m.fingerprintEnrolled,m.fingerprintCheckedAt,EXISTS(SELECT 1 FROM k30_pending_deletions WHERE readerId=m.id) AS fingerprintResetPending,(SELECT updatedAt FROM member_photos WHERE member=m.id) AS photoUpdatedAt FROM members m ORDER BY lower(m.name)",
     ),
-    db.prepare("SELECT * FROM terms ORDER BY start DESC, id"),
+    db.prepare(actor.role === "front_desk"
+      ? "SELECT id,member,plan,start,\"end\",NULL AS listPricePaise,NULL AS agreedPricePaise,CASE WHEN fingerprintAccessApprovedAt IS NULL THEN NULL ELSE 'approved' END AS fingerprintAccessApprovedAt,NULL AS fingerprintAccessApprovedBy FROM terms ORDER BY start DESC,id"
+      : "SELECT * FROM terms ORDER BY start DESC, id"),
     db.prepare(
       actor.role === "finance"
         ? "SELECT * FROM entries WHERE FALSE"
@@ -41,9 +45,9 @@ export async function GET() {
     SELECT t.id FROM terms t WHERE
       COALESCE((SELECT SUM(p.amountPaise) FROM payments p WHERE p.termId=t.id),0) >= ${termPriceSql("t")}
   `).all<{ id: string }>();
-  const paidTotals = await db.prepare(
+  const paidTotals = actor.role === "front_desk" ? [] : (await db.prepare(
     "SELECT termId, SUM(amountPaise) AS amountPaise FROM payments GROUP BY termId",
-  ).all<{ termId: string; amountPaise: number }>();
+  ).all<{ termId: string; amountPaise: number }>()).results;
   if (process.env.K30_DEVICE_SERIAL && process.env.K30_BRIDGE_TOKEN) {
     const receipts = await db.prepare(
       "SELECT readerId, revision, outcome, at FROM k30_receipts WHERE serial=? ORDER BY at DESC",
@@ -76,7 +80,7 @@ export async function GET() {
     terms: terms.results,
     entries: entries.results,
     payments: payments.results,
-    paidByTerm: Object.fromEntries(paidTotals.results.map((row) => [row.termId, row.amountPaise])),
+    paidByTerm: Object.fromEntries(paidTotals.map((row) => [row.termId, row.amountPaise])),
     paidTermIds: settled.results.map((row) => row.id),
     deviceSync,
     today: gymDay(),
@@ -104,6 +108,8 @@ export async function POST(request: Request) {
   ) {
     return error("Your role cannot perform this action.", 403);
   }
+  if (actor.role === "front_desk" && ["pause", "archive", "approveFingerprintAccess", "replaceFingerprint", "startNow"].includes(String(b.action)))
+    return error("Owner access required for this change.", 403);
   const id = Number(b.member);
   if (
     b.action !== "create" &&
@@ -111,6 +117,8 @@ export async function POST(request: Request) {
   )
     return error("Enter a valid numeric reader ID.");
   if (b.action === "create" || b.action === "edit") {
+    if (actor.role === "front_desk" && ["birthDate", "whatsappOptIn", "birthdayOptIn"].some((field) => field in b))
+      return error("Owner access required for birthday and consent details.", 403);
     const name = typeof b.name === "string" ? b.name.trim() : "";
     const phone = typeof b.phone === "string" ? b.phone.trim() : "";
     const birthDate = typeof b.birthDate === "string" && b.birthDate.trim() ? b.birthDate.trim() : null;
@@ -143,6 +151,8 @@ export async function POST(request: Request) {
       if (b.action === "edit") {
         const current = await db.prepare("SELECT role FROM members WHERE id=?").bind(id).first<{ role: string }>();
         if (!current) return error("Member not found.", 404);
+        if (actor.role === "front_desk" && current.role !== "member")
+          return error("Only the owner can edit this member's details.", 403);
         if (current.role !== memberRole)
           return error("Only the owner can change access roles.", 403);
       }
@@ -177,11 +187,11 @@ export async function POST(request: Request) {
       .prepare(
         actor.role === "owner"
           ? "UPDATE members SET name=?, phone=?, birthDate=?, whatsappOptIn=?, birthdayOptIn=?, role=? WHERE id=? AND archivedAt IS NULL RETURNING id"
-          : "UPDATE members SET name=?, phone=?, birthDate=?, whatsappOptIn=?, birthdayOptIn=? WHERE id=? AND role=? AND archivedAt IS NULL RETURNING id",
+          : "UPDATE members SET name=?, phone=? WHERE id=? AND role=? AND archivedAt IS NULL RETURNING id",
       )
       .bind(...(actor.role === "owner"
         ? [name, phone, birthDate, Number(whatsappOptIn), Number(birthdayOptIn), memberRole, id]
-        : [name, phone, birthDate, Number(whatsappOptIn), Number(birthdayOptIn), id, memberRole]))
+        : [name, phone, id, memberRole]))
       .first();
     return row ? reply(row) : error("Member not found.", 404);
   }

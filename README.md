@@ -139,8 +139,11 @@ Set `GYM_OWNER_EMAIL` to the owner's Supabase Auth email in Vercel. The owner's
 role comes from that setting and cannot be assigned through the app. Each staff
 member needs a Supabase Auth account and an enabled role under **Staff & backup**.
 
-- **Front desk** manages member profiles and subscriptions, records attendance,
-  and can use the door simulator.
+- **Front desk** manages ordinary member names, phone numbers, photos, and subscriptions,
+  records attendance, and can use the door simulator. Payment amounts, payment
+  history, birth dates, WhatsApp consent, and staff backups are hidden from this
+  role. Only the owner can approve unpaid fingerprint access, replace a saved
+  fingerprint, pause or archive a member, or start a scheduled subscription early.
 - **Finance** sees member names and plans, and records and views membership
   payments. Member phone numbers and attendance are hidden from this role.
 - **Owner** has both sets of permissions and manages staff access and backups.

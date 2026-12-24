@@ -20,9 +20,10 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!actor || actor.role === "finance") return new Response(null, { status: 403, headers: privateHeaders });
   const id = await readerId(context);
   if (!id) return new Response(null, { status: 404, headers: privateHeaders });
-  const photo = await getDb().prepare(
-    "SELECT imageBase64 FROM member_photos WHERE member=?",
-  ).bind(id).first<{ imageBase64: string }>();
+  const photo = await getDb().prepare(actor.role === "owner"
+    ? "SELECT imageBase64 FROM member_photos WHERE member=?"
+    : "SELECT imageBase64 FROM member_photos WHERE member=? AND EXISTS(SELECT 1 FROM members WHERE id=? AND role='member')",
+  ).bind(...(actor.role === "owner" ? [id] : [id, id])).first<{ imageBase64: string }>();
   if (!photo) return new Response(null, { status: 404, headers: privateHeaders });
   return new Response(Buffer.from(photo.imageBase64, "base64"), {
     headers: { ...privateHeaders, "Content-Type": "image/jpeg" },
@@ -48,10 +49,10 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
   const updatedAt = new Date().toISOString();
   const saved = await getDb().prepare(`
     INSERT INTO member_photos (member,imageBase64,updatedAt)
-    SELECT id,?,? FROM members WHERE id=? AND archivedAt IS NULL
+    SELECT id,?,? FROM members WHERE id=? AND archivedAt IS NULL AND (?='owner' OR role='member')
     ON CONFLICT(member) DO UPDATE SET imageBase64=excluded.imageBase64,updatedAt=excluded.updatedAt
     RETURNING member
-  `).bind(Buffer.from(bytes).toString("base64"), updatedAt, id).first();
+  `).bind(Buffer.from(bytes).toString("base64"), updatedAt, id, actor.role).first();
   return saved
     ? Response.json({ updatedAt }, { headers: privateHeaders })
     : Response.json({ error: "Member not found or archived." }, { status: 404, headers: privateHeaders });

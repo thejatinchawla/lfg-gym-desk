@@ -218,6 +218,8 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
   }, [menuOpen]);
   const canManageMembers = role !== "finance";
   const canRecordPayments = role !== "front_desk";
+  const canChangeAccess = role === "owner";
+  const showPaymentAmounts = role !== "front_desk";
   const [desk, setDesk] = useState<Desk | null>(null);
   const tab = initialTab ?? (role === "finance" ? "Finance" : "Overview");
   useOverviewCheckInHighlight(!memberPageId && tab === "Overview");
@@ -606,11 +608,11 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 <tr>
                   <th>Member</th>
                   <th>{subscription ? "Latest subscription" : "Contact"}</th>
-                  {subscription && <><th className="money-cell">Paid</th><th className="money-cell">Remaining</th></>}
+                  {subscription && showPaymentAmounts && <><th className="money-cell">Paid</th><th className="money-cell">Remaining</th></>}
                   <th>Status</th>
                   <th>Fingerprint</th>
                   <th>Action</th>
-                  {subscription && <th>Payment</th>}
+                  {subscription && showPaymentAmounts && <th>Payment</th>}
                 </tr>
               </thead>
               <tbody>
@@ -645,7 +647,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                           m.phone || "—"
                         )}
                       </td>
-                      {subscription && <>
+                      {subscription && showPaymentAmounts && <>
                         <td className="money-cell">{latest && !feeExempt(m.role) ? rupees(amountPaid / 100) : "—"}</td>
                         <td className="money-cell">{latest && !feeExempt(m.role) ? rupees(remainingPaise / 100) : "—"}</td>
                       </>}
@@ -671,7 +673,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                             }),
                         )}
                       </td>
-                      {subscription && <td>{latest && !feeExempt(m.role) ? (
+                      {subscription && showPaymentAmounts && <td>{latest && !feeExempt(m.role) ? (
                           <button
                             type="button"
                             className={`payment-state ${remainingPaise === 0 ? "payment-state-paid" : "payment-state-due"}`}
@@ -1236,12 +1238,19 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
       {memberPageId && desk && !profile && <main className="member-workspace"><h1>Member not found</h1><p>This member may have been deleted.</p><Link href="/">Back to Gym Desk</Link></main>}
       {fingerprintWarning && (
         <Dialog title="Membership fee pending" close={() => setFingerprintWarning(null)}>
-          <p>{fingerprintWarning.name} has not paid the full membership fee. Confirming will allow their fingerprint to work on the K30 during this subscription once it is saved, even while the balance is unpaid.</p>
-          <p>The unpaid balance will remain visible. A paused, expired, or not yet active subscription will still prevent door access.</p>
+          {canChangeAccess ? <>
+            <p>{fingerprintWarning.name} has not paid the full membership fee. Confirming will allow their fingerprint to work on the K30 during this subscription once it is saved, even while the balance is unpaid.</p>
+            <p>The unpaid balance will remain visible. A paused, expired, or not yet active subscription will still prevent door access.</p>
+          </> : <p>{fingerprintWarning.name} has a payment pending. You can set up their fingerprint, but the owner must approve access or record full payment before it works at the door.</p>}
           <div className="actions">
             <button type="button" disabled={busy} onClick={() => setFingerprintWarning(null)}>Cancel</button>
             <button type="button" className="primary" disabled={busy} onClick={() => {
               const member = fingerprintWarning;
+              if (!canChangeAccess) {
+                setFingerprintWarning(null);
+                open({ kind: "enroll", member });
+                return;
+              }
               const term = fingerprintTerm(member);
               if (!term) return;
               void save<{ approved: boolean }>({ action: "approveFingerprintAccess", member: member.id, termId: term.id }, () => {
@@ -1249,7 +1258,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 open({ kind: "enroll", member });
                 setMessage("Fingerprint access approved for this subscription. The K30 is updating now.");
               });
-            }}>Confirm fingerprint access</button>
+            }}>{canChangeAccess ? "Confirm fingerprint access" : "Continue setup"}</button>
           </div>
         </Dialog>
       )}
@@ -1305,9 +1314,11 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     action: panel.kind,
                     name: f.get("name"),
                     phone: f.get("phone"),
-                    birthDate: f.get("birthDate"),
-                    whatsappOptIn: Boolean(profile?.whatsappOptIn),
-                    birthdayOptIn: Boolean(profile?.birthdayOptIn),
+                    ...(role === "owner" ? {
+                      birthDate: f.get("birthDate"),
+                      whatsappOptIn: Boolean(profile?.whatsappOptIn),
+                      birthdayOptIn: Boolean(profile?.birthdayOptIn),
+                    } : {}),
                     memberRole: role === "owner" ? f.get("memberRole") : profile?.role ?? "member",
                     member: profile?.id,
                   },
@@ -1365,21 +1376,20 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   defaultValue={profile?.phone}
                 />
               </label>
-              <label>
+              {role === "owner" && <label>
                 Date of birth (optional)
                 <input type="date" name="birthDate" max={desk.today} defaultValue={profile?.birthDate ?? ""} />
-              </label>
+              </label>}
               {panel.kind === "create" && <label>
                 Client photo (optional)
                 <input type="file" accept="image/*" capture="environment" onChange={(event) => setNewMemberPhoto(event.target.files?.[0] ?? null)} />
                 <small>On mobile, tap to use the camera. The photo appears on the member page after saving.</small>
               </label>}
-              <label>
+              {role === "owner" && <label>
                 Access role
                 <select
                   name="memberRole"
                   defaultValue={profile?.role ?? "member"}
-                  disabled={role !== "owner"}
                   onChange={(event) => setNewRole(event.target.value as MemberRole)}
                 >
                   {memberRoles.map((memberRole) => (
@@ -1388,7 +1398,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     </option>
                   ))}
                 </select>
-              </label>
+              </label>}
               <button className="primary" disabled={busy}>
                 <UserPlus size={16} />
                 Save member
@@ -1409,9 +1419,9 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 Reader ID <b>{profile.id}</b>
                 {" · " + memberRoleLabels[profile.role]}
                 {profile.phone && " · " + profile.phone}
-                {profile.birthDate && " · Born " + dateLabel(profile.birthDate)}
+                {role === "owner" && profile.birthDate && " · Born " + dateLabel(profile.birthDate)}
               </p>
-              {canManageMembers && !profile.archivedAt && <MemberPhotoCapture member={profile} onSaved={load} />}
+              {canManageMembers && (canChangeAccess || profile.role === "member") && !profile.archivedAt && <MemberPhotoCapture member={profile} onSaved={load} />}
                 </div>
               </section>
               <div className="member-grid">
@@ -1419,7 +1429,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                 <div className="member-card-heading"><span className="kicker">01 / ACCESS</span><h2>Fingerprint & door</h2></div>
               {!profile.archivedAt && (
                 <p>
-                  Fingerprint: <b>{profile.fingerprintResetPending ? "Removing old fingerprint" : profile.fingerprintEnrolled ? needsFingerprintWarning(profile) ? "Recorded; confirm access while payment is due" : "Enrolled on K30" : "Waiting for enrollment"}</b>
+                  Fingerprint: <b>{profile.fingerprintResetPending ? "Removing old fingerprint" : profile.fingerprintEnrolled ? needsFingerprintWarning(profile) ? canChangeAccess ? "Recorded; confirm access while payment is due" : "Recorded; owner approval needed" : "Enrolled on K30" : "Waiting for enrollment"}</b>
                   {profile.fingerprintCheckedAt && " · Last checked " + timeLabel(profile.fingerprintCheckedAt)}
                 </p>
               )}
@@ -1462,23 +1472,23 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       Add subscription
                     </button>
                   )}
-                  {!profile.archivedAt && (
+                  {!profile.archivedAt && (canChangeAccess || profile.role === "member") && (
                     <button onClick={() => open({ kind: "edit", member: profile })}>
                       Edit details
                     </button>
                   )}
-                  {!profile.archivedAt &&
+                  {!profile.archivedAt && (canChangeAccess || profile.role === "member") &&
                     (feeExempt(profile.role) || terms.some((term) => term.member === profile.id)) && (
                       <button onClick={() => needsFingerprintWarning(profile) ? setFingerprintWarning(profile) : open({ kind: "enroll", member: profile })}>
                         {profile.fingerprintEnrolled ? "View fingerprint setup" : "Set up fingerprint"}
                       </button>
                     )}
-                  {!profile.archivedAt && Boolean(profile.fingerprintEnrolled) && (
+                  {canChangeAccess && !profile.archivedAt && Boolean(profile.fingerprintEnrolled) && (
                     <button disabled={busy || Boolean(profile.fingerprintResetPending)} onClick={() => replaceFingerprint(profile)}>
                       Replace fingerprint
                     </button>
                   )}
-                  {!profile.archivedAt && (
+                  {canChangeAccess && !profile.archivedAt && (
                     <button
                       disabled={busy}
                       onClick={() =>
@@ -1497,7 +1507,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       {profile.paused ? "Resume" : "Pause"} access
                     </button>
                   )}
-                  <button
+                  {canChangeAccess && <button
                     disabled={busy}
                     onClick={() => {
                       if (
@@ -1515,7 +1525,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     }}
                   >
                     {profile.archivedAt ? "Restore member" : "Archive member"}
-                  </button>
+                  </button>}
                   {role === "owner" && (
                     <button className="danger-outline" onClick={() => open({ kind: "delete", member: profile })}>
                       Delete member
@@ -1526,7 +1536,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
               {!canManageMembers && <p>Payment records are available in the subscription section.</p>}
               </section>
               <section className="member-card member-card-wide">
-              <div className="member-card-heading"><span className="kicker">03 / BILLING</span>
+              <div className="member-card-heading"><span className="kicker">03 / {showPaymentAmounts ? "BILLING" : "SUBSCRIPTION"}</span>
               <h3>Subscription history</h3>
               </div>
               {terms
@@ -1537,7 +1547,7 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                     <small>
                       {dateLabel(t.start)} – {dateLabel(shiftDay(t.end, -1))}
                     </small>
-                    {canManageMembers && !profile.archivedAt && !feeExempt(profile.role) && t.start > today && (
+                    {canChangeAccess && !profile.archivedAt && !feeExempt(profile.role) && t.start > today && (
                       <button
                         className="plain"
                         disabled={busy}
@@ -1678,11 +1688,11 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                   <span className="success-tick"><Check size={35} strokeWidth={3} /></span>
                   <h3>Done</h3>
                   <p>{needsFingerprintWarning(profile)
-                    ? "Fingerprint recorded. Confirm access to let it work while payment is due."
+                    ? canChangeAccess ? "Fingerprint recorded. Confirm access to let it work while payment is due." : "Fingerprint recorded. Owner approval or full payment is needed for door access."
                     : "Fingerprint enrollment confirmed by the K30."}</p>
                   {status(profile) === "Scheduled" && <p>Access starts when the subscription begins.</p>}
                   {status(profile) === "Paused" && <p>Access remains paused.</p>}
-                  {needsFingerprintWarning(profile) && <button onClick={() => setFingerprintWarning(profile)}>Confirm fingerprint access</button>}
+                  {canChangeAccess && needsFingerprintWarning(profile) && <button onClick={() => setFingerprintWarning(profile)}>Confirm fingerprint access</button>}
                   {fingerprintAccessApproved(profile) && status(profile) === "Payment due" && <p>Fingerprint access approved for this subscription. The balance is still due.</p>}
                 </div>
               ) : (
@@ -1694,13 +1704,13 @@ export default function DeskApp({ role, memberPageId, initialAction, initialTerm
                       ? `The bridge is preparing user ID ${profile.id} on the K30. Once it appears, save the finger under that exact numeric ID. Keep the bridge running.`
                       : "The K30 reports a completed enrollment to the bridge. Keep the bridge running while the member enrolls."}</small>
                     {status(profile) === "Scheduled" && <small>The fingerprint can be saved now; door access starts when the subscription begins.</small>}
-                    {needsFingerprintWarning(profile) && <small>Confirm the warning to allow fingerprint access while payment is due.</small>}
+                    {needsFingerprintWarning(profile) && <small>{canChangeAccess ? "Confirm the warning to allow fingerprint access while payment is due." : "Owner approval or full payment is needed for door access."}</small>}
                     {fingerprintAccessApproved(profile) && status(profile) === "Payment due" && <small>Fingerprint access is approved for this subscription while payment is due.</small>}
                   </div>
                 </div>
               )}
               <div className="actions">
-                {canManageMembers && Boolean(profile.fingerprintEnrolled) && !profile.fingerprintResetPending && (
+                {canChangeAccess && Boolean(profile.fingerprintEnrolled) && !profile.fingerprintResetPending && (
                   <button disabled={busy} onClick={() => replaceFingerprint(profile)}>Replace fingerprint</button>
                 )}
                 <button className="primary" onClick={() => setPanel({ kind: "profile", member: profile })}>
